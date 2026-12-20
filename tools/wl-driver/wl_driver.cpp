@@ -1,3 +1,883 @@
-// tools/wl-driver — WeightLab R9 driver for llama.cpp b13115 (E-08).
-// Stub; real implementation lands in the same file before first full build.
-int main() { return 0; }
+// tools/wl-driver — WeightLab R9 JSON-pipe driver for llama.cpp b13115 (E-08).
+//
+// Single-file CPU driver implementing the 8 R9 ops over stdin/stdout JSONL:
+//   weights.caps / weights.read / weights.apply / weights.apply_full /
+//   hook.set / lora.load / memory.clear / engine.status  (+ quit).
+//
+// Discovery route 1 (R9-02 §2): zero core-file modification. The model is
+// loaded with n_gpu_layers=0 and a cb_eval callback on both the default and
+// (when available) MTP contexts; a 1-token warmup decode walks the compute
+// graph and records every named weight-leaf tensor pointer by name.
+//
+// Write path: ggml_backend_tensor_set/get on the discovered tensors, guarded
+// by buffer-name classification (CPU / CPU_Mapped / CPU_REPACK), with
+// transactional apply (guards -> write -> readback verify -> rollback/taint)
+// and KV-cache invalidation (llama_memory_clear) after every state change.
+//
+// Wire contracts mirror internal/r9/r9.go (R9-09 §3/§4): .wlx binary format,
+// EngineCaps/EngineStatus/ApplyResp JSON shapes, canonical sha256 hex.
+#include "llama.h"
+
+#include "ggml.h"
+#include "ggml-backend.h"
+#include "gguf.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+using json = nlohmann::json;
+
+// ---------------------------------------------------------------- sha256 ----
+namespace {
+
+struct Sha256 {
+    uint32_t st[8];
+    uint64_t len = 0;
+    uint8_t  buf[64];
+    size_t   buf_len = 0;
+
+    static uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+
+    void init() {
+        st[0] = 0x6a09e667; st[1] = 0xbb67ae85; st[2] = 0x3c6ef372; st[3] = 0xa54ff53a;
+        st[4] = 0x510e527f; st[5] = 0x9b05688c; st[6] = 0x1f83d9ab; st[7] = 0x5be0cd19;
+        len = 0; buf_len = 0;
+    }
+
+    void block(const uint8_t * p) {
+        static const uint32_t k[64] = {
+            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
+        uint32_t w[64];
+        for (int i = 0; i < 16; i++)
+            w[i] = (uint32_t(p[i*4]) << 24) | (uint32_t(p[i*4+1]) << 16) |
+                   (uint32_t(p[i*4+2]) << 8) | uint32_t(p[i*4+3]);
+        for (int i = 16; i < 64; i++) {
+            uint32_t s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >> 3);
+            uint32_t s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16] + s0 + w[i-7] + s1;
+        }
+        uint32_t a=st[0],b=st[1],c=st[2],d=st[3],e=st[4],f=st[5],g=st[6],h=st[7];
+        for (int i = 0; i < 64; i++) {
+            uint32_t S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
+            uint32_t ch = (e & f) ^ (~e & g);
+            uint32_t t1 = h + S1 + ch + k[i] + w[i];
+            uint32_t S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = S0 + maj;
+            h=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
+        }
+        st[0]+=a; st[1]+=b; st[2]+=c; st[3]+=d; st[4]+=e; st[5]+=f; st[6]+=g; st[7]+=h;
+    }
+
+    void update(const uint8_t * p, size_t n) {
+        len += n;
+        while (n) {
+            size_t take = std::min(n, 64 - buf_len);
+            memcpy(buf + buf_len, p, take);
+            buf_len += take; p += take; n -= take;
+            if (buf_len == 64) { block(buf); buf_len = 0; }
+        }
+    }
+
+    void finish(uint8_t out[32]) {
+        uint64_t bits = len * 8;
+        uint8_t pad = 0x80;
+        update(&pad, 1);
+        uint8_t z = 0;
+        while (buf_len != 56) update(&z, 1);
+        uint8_t lb[8];
+        for (int i = 0; i < 8; i++) lb[i] = uint8_t(bits >> (56 - 8*i));
+        update(lb, 8);
+        for (int i = 0; i < 8; i++) {
+            out[i*4]   = uint8_t(st[i] >> 24);
+            out[i*4+1] = uint8_t(st[i] >> 16);
+            out[i*4+2] = uint8_t(st[i] >> 8);
+            out[i*4+3] = uint8_t(st[i]);
+        }
+    }
+};
+
+std::string sha256_hex(const uint8_t * data, size_t n) {
+    Sha256 h; h.init(); h.update(data, n);
+    uint8_t out[32]; h.finish(out);
+    static const char * hx = "0123456789abcdef";
+    std::string s(64, '0');
+    for (int i = 0; i < 32; i++) { s[2*i] = hx[out[i] >> 4]; s[2*i+1] = hx[out[i] & 15]; }
+    return s;
+}
+
+std::string sha256_hex(const std::string & s) {
+    return sha256_hex(reinterpret_cast<const uint8_t*>(s.data()), s.size());
+}
+
+// ------------------------------------------------------------- utilities ----
+
+bool read_file_bytes(const std::string & path, std::vector<uint8_t> & out) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return false;
+    f.seekg(0, std::ios::end);
+    std::streamoff sz = f.tellg();
+    f.seekg(0, std::ios::beg);
+    if (sz < 0) return false;
+    out.resize(size_t(sz));
+    if (sz > 0 && !f.read(reinterpret_cast<char*>(out.data()), sz)) return false;
+    return true;
+}
+
+double now_ms() {
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+
+double since_ms(double t0) { return now_ms() - t0; }
+
+// ------------------------------------------------------------- discovery ----
+
+struct WeightInfo {
+    ggml_tensor * t = nullptr;
+    std::string   buffer;
+    std::string   writable; // full | partial | none
+    std::string   reason;
+};
+
+struct Discovery {
+    std::map<std::string, WeightInfo> tensors; // sorted by name, deterministic
+    bool mtp = false;
+
+    void record(ggml_tensor * t) {
+        if (!t || !t->name || !t->name[0]) return;
+        if (tensors.count(t->name)) return;
+        if (!t->buffer) return;
+        WeightInfo wi;
+        wi.t = t;
+        const char * bn = ggml_backend_buffer_name(t->buffer);
+        wi.buffer = bn ? bn : "";
+        if (wi.buffer.find("CPU_Mapped") != std::string::npos) {
+            wi.writable = "none";
+            wi.reason   = "mmap read-only buffer";
+        } else if (wi.buffer.find("CPU_REPACK") != std::string::npos) {
+            wi.writable = "partial";
+            wi.reason   = "repack buffer: whole-tensor writes only";
+        } else if (wi.buffer.find("CUDA") != std::string::npos ||
+                   wi.buffer.find("Vulkan") != std::string::npos ||
+                   wi.buffer.find("Metal") != std::string::npos) {
+            wi.writable = "full";
+            wi.reason   = "device buffer: writes require sync";
+        } else {
+            wi.writable = "full";
+            wi.reason   = "cpu buffer";
+        }
+        tensors.emplace(t->name, wi);
+    }
+
+    static void scan(ggml_tensor * t, Discovery * d) {
+        if (!t) return;
+        // weight leaves: op NONE with a name and an allocated buffer
+        if (t->op == GGML_OP_NONE && t->name && t->name[0] && t->buffer) d->record(t);
+        for (int i = 0; i < GGML_MAX_SRC; i++) {
+            ggml_tensor * s = t->src[i];
+            if (!s) continue;
+            if (s->op == GGML_OP_NONE && s->name && s->name[0] && s->buffer) d->record(s);
+        }
+    }
+};
+
+bool cb_eval_scan(struct ggml_tensor * t, bool /*ask*/, void * user_data) {
+    Discovery * d = static_cast<Discovery*>(user_data);
+    Discovery::scan(t, d);
+    return false; // never request host copies, never break the graph walk
+}
+
+// ---------------------------------------------------------------- driver ----
+
+struct HookKey {
+    int layer; int expert;
+    bool operator<(const HookKey & o) const {
+        return layer != o.layer ? layer < o.layer : expert < o.expert;
+    }
+};
+
+struct Driver {
+    llama_model * model = nullptr;
+    llama_context * ctx = nullptr;      // default context
+    llama_context * ctx_mtp = nullptr;  // MTP context (optional)
+    Discovery disc;
+    std::string model_path;
+    std::string load_mode_str = "none";
+    bool use_mmap = false;
+
+    int  generation = 0;
+    std::string version_id;
+    bool tainted = false;
+    int  clears_total = 0;
+
+    std::map<HookKey, std::pair<double,bool>> hooks; // bias, disabled
+    std::map<std::string, json> loras;               // id -> record
+    std::string build_hash;
+    std::string journal_path;
+    std::ofstream journal;
+
+    int32_t tok0 = 0;
+
+    void journal_event(const json & e) {
+        if (journal.is_open()) { journal << e.dump() << "\n"; journal.flush(); }
+    }
+
+    double clear_memory_timed() {
+        double t0 = now_ms();
+        if (ctx)     llama_memory_clear(llama_get_memory(ctx), true);
+        if (ctx_mtp) llama_memory_clear(llama_get_memory(ctx_mtp), true);
+        clears_total++;
+        return since_ms(t0);
+    }
+
+    std::string hook_fingerprint() const {
+        std::string s;
+        char tmp[128];
+        for (const auto & kv : hooks) {
+            snprintf(tmp, sizeof(tmp), "%d|%d|%.9g|%d\n", kv.first.layer, kv.first.expert,
+                     kv.second.first, kv.second.second ? 1 : 0);
+            s += tmp;
+        }
+        return sha256_hex(s);
+    }
+
+    bool warmup() {
+        if (!ctx) return false;
+        llama_batch batch = llama_batch_get_one(&tok0, 1);
+        return llama_decode(ctx, batch) == 0;
+    }
+
+    bool warmup_mtp() {
+        if (!ctx_mtp || !model) return false;
+        // The MTP graph requires a state embedding (width n_embd_out); feed zeros.
+        const int32_t n_embd_out = llama_model_n_embd_out(model);
+        std::vector<float> zero_state(size_t(n_embd_out), 0.0f);
+        llama_batch_ext * bext = llama_batch_ext_init(ctx_mtp);
+        if (!bext) return false;
+        const int32_t idx = llama_batch_ext_add_token(bext, 0, tok0);
+        bool ok = false;
+        if (idx >= 0) {
+            const llama_pos pos = 0;
+            ok = llama_batch_ext_set_pos(bext, idx, &pos) &&
+                 llama_batch_ext_set_embd_state(bext, idx, { zero_state.data(), 1, size_t(n_embd_out) });
+        }
+        if (ok) ok = llama_process(ctx_mtp, LLAMA_PROCESS_TYPE_DECODE, bext) == 0;
+        llama_batch_ext_free(bext);
+        return ok;
+    }
+};
+
+// ------------------------------------------------------------- .wlx parse ----
+
+struct WlxExtent {
+    std::string name;
+    uint64_t    mem_offset;
+    uint32_t    size;
+    uint8_t     base_sha[32];
+    uint8_t     new_sha[32];
+    std::vector<uint8_t> data;
+};
+
+static void read_u(const uint8_t * p, size_t n, uint64_t & v) {
+    v = 0;
+    for (size_t i = 0; i < n; i++) v |= uint64_t(p[i]) << (8*i);
+}
+
+bool parse_wlx(const std::vector<uint8_t> & b, std::vector<WlxExtent> & out, std::string & err) {
+    if (b.size() < 8 || memcmp(b.data(), "WLX1", 4) != 0) { err = "bad magic"; return false; }
+    uint64_t n; read_u(b.data() + 4, 4, n);
+    if (n > (1u << 24)) { err = "implausible extent count"; return false; }
+    size_t off = 8;
+    auto need = [&](size_t k) { if (off + k > b.size()) { err = "truncated"; return false; } return true; };
+    for (uint64_t i = 0; i < n; i++) {
+        WlxExtent e;
+        if (!need(2)) return false;
+        uint64_t nl; read_u(b.data() + off, 2, nl); off += 2;
+        if (!need(nl)) return false;
+        e.name.assign(reinterpret_cast<const char*>(b.data() + off), size_t(nl)); off += size_t(nl);
+        if (!need(8)) return false;
+        read_u(b.data() + off, 8, e.mem_offset); off += 8;
+        if (!need(4)) return false;
+        uint64_t sz; read_u(b.data() + off, 4, sz); e.size = uint32_t(sz); off += 4;
+        if (!need(64)) return false;
+        memcpy(e.base_sha, b.data() + off, 32); off += 32;
+        memcpy(e.new_sha, b.data() + off, 32); off += 32;
+        if (!need(e.size)) return false;
+        e.data.assign(b.data() + off, b.data() + off + e.size); off += e.size;
+        out.push_back(std::move(e));
+    }
+    return true;
+}
+
+// ------------------------------------------------------------- op handlers ----
+
+static json tensor_dims(const ggml_tensor * t) {
+    json dims = json::array();
+    for (int i = 0; i < GGML_MAX_DIMS; i++) {
+        if (t->ne[i] == 0) break;
+        dims.push_back(t->ne[i]);
+    }
+    return dims;
+}
+
+static std::string sha_hex_from_bytes(const uint8_t b[32]) {
+    static const char * hx = "0123456789abcdef";
+    std::string s(64, '0');
+    for (int i = 0; i < 32; i++) { s[2*i] = hx[b[i] >> 4]; s[2*i+1] = hx[b[i] & 15]; }
+    return s;
+}
+
+json op_weights_caps(Driver & d) {
+    json tensors = json::array();
+    for (const auto & kv : d.disc.tensors) {
+        const WeightInfo & wi = kv.second;
+        json j;
+        j["tensor"]   = kv.first;
+        j["buffer"]   = wi.buffer;
+        j["nbytes"]   = int64_t(ggml_nbytes(wi.t));
+        j["dtype"]    = ggml_type_name(wi.t->type);
+        j["writable"] = wi.writable;
+        j["reason"]   = wi.reason;
+        j["ne"]       = tensor_dims(wi.t);
+        tensors.push_back(j);
+    }
+    // completeness vs the GGUF manifest: every file tensor appears in caps,
+    // even when cb_eval warmup never exercised it (e.g. indexer tensors).
+    {
+        gguf_init_params gip;
+        gip.no_alloc = true;
+        gip.ctx = nullptr;
+        gguf_context * g = gguf_init_from_file(d.model_path.c_str(), gip);
+        if (g) {
+            const int64_t n = gguf_get_n_tensors(g);
+            for (int64_t i = 0; i < n; i++) {
+                const char * tn = gguf_get_tensor_name(g, i);
+                if (!tn) continue;
+                std::string name(tn);
+                if (d.disc.tensors.count(name)) continue;
+                const int64_t * ne4 = gguf_get_tensor_ne(g, i);
+                json ne = json::array();
+                for (int k = 0; k < GGML_MAX_DIMS; k++) ne.push_back(ne4[k]);
+                // strip trailing unit dims for a cleaner report (keep >=1 dim)
+                while (ne.size() > 1 && ne.back() == 1) ne.erase(ne.end() - 1);
+                tensors.push_back({{"tensor", name}, {"buffer", "file_only"},
+                                   {"nbytes", int64_t(gguf_get_tensor_size(g, i))},
+                                   {"dtype", ggml_type_name(gguf_get_tensor_type(g, i))},
+                                   {"writable", "none"},
+                                   {"reason", "not exercised by warmup decode"},
+                                   {"ne", ne}});
+            }
+            gguf_free(g);
+        }
+    }
+    json caps;
+    caps["schema_version"] = 1;
+    caps["build_hash"]     = d.build_hash;
+    caps["load_mode"]      = d.load_mode_str;
+    caps["repack"]         = false;
+    caps["moe_cache_mib"]  = 0;
+    caps["discovery"]      = "cb_eval_scan";
+    caps["tensors"]        = tensors;
+    return caps;
+}
+
+json op_weights_read(Driver & d, const json & req) {
+    std::vector<json> extents;
+    if (req.contains("extents_file")) {
+        std::vector<uint8_t> b;
+        if (!read_file_bytes(req["extents_file"].get<std::string>(), b))
+            return {{"ok", false}, {"error", "extents_file unreadable"}};
+        json parsed = json::parse(b.begin(), b.end(), nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_array())
+            return {{"ok", false}, {"error", "extents_file not a JSON array"}};
+        extents = parsed.get<std::vector<json>>();
+    } else if (req.contains("extents") && req["extents"].is_array()) {
+        extents = req["extents"].get<std::vector<json>>();
+    } else {
+        return {{"ok", false}, {"error", "missing extents"}};
+    }
+
+    json per = json::array();
+    for (const auto & e : extents) {
+        std::string name = e.value("tensor", "");
+        uint64_t mem_off = e.value("mem_offset", 0);
+        uint64_t size    = e.value("size", 0);
+        auto it = d.disc.tensors.find(name);
+        if (it == d.disc.tensors.end())
+            return {{"ok", false}, {"error", "unknown_tensor"}, {"tensor", name}};
+        ggml_tensor * t = it->second.t;
+        int64_t nb = ggml_nbytes(t);
+        if (mem_off + size > uint64_t(nb))
+            return {{"ok", false}, {"error", "out_of_bounds"}, {"tensor", name},
+                    {"mem_offset", mem_off}, {"size", size}, {"nbytes", nb}};
+        std::vector<uint8_t> buf(static_cast<size_t>(size)); // zeroed elems; static_cast avoids most-vexing-parse
+        if (size) ggml_backend_tensor_get(t, buf.data(), size_t(mem_off), size_t(size));
+        per.push_back({{"tensor", name}, {"mem_offset", mem_off}, {"size", size},
+                       {"sha256", sha256_hex(buf.data(), buf.size())}});
+    }
+    return {{"ok", true}, {"per_extent", per}};
+}
+
+// guard one extent against the live model state; returns "" when ok
+static std::string guard_extent(Driver & d, const WlxExtent & e, std::string & detail) {
+    auto it = d.disc.tensors.find(e.name);
+    if (it == d.disc.tensors.end()) { detail = "unknown_tensor"; return "unknown_tensor"; }
+    ggml_tensor * t = it->second.t;
+    const WeightInfo & wi = it->second;
+    int64_t nb = ggml_nbytes(t);
+    if (e.mem_offset + e.size > uint64_t(nb)) { detail = "out_of_bounds"; return "out_of_bounds"; }
+    if (wi.writable == "none") { detail = "readonly_buffer"; return "readonly_buffer"; }
+    if (wi.writable == "partial" && !(e.mem_offset == 0 && e.size == uint64_t(nb))) {
+        detail = "repack_whole_tensor_only"; return "repack_whole_tensor_only";
+    }
+    return "";
+}
+
+json op_weights_apply(Driver & d, const json & req) {
+    if (!req.contains("wlx_file")) return {{"ok", false}, {"error", "missing wlx_file"}};
+    std::vector<uint8_t> blob;
+    if (!read_file_bytes(req["wlx_file"].get<std::string>(), blob))
+        return {{"ok", false}, {"error", "wlx_file unreadable"}};
+
+    std::vector<WlxExtent> extents;
+    std::string perr;
+    if (!parse_wlx(blob, extents, perr))
+        return {{"ok", false}, {"error", "bad_wlx: " + perr}};
+
+    // engine-level guards
+    if (d.tainted)
+        return {{"ok", false}, {"error", "tainted"}, {"rolled_back", false}, {"tainted", true},
+                {"generation", d.generation}};
+    if (req.contains("expect_generation")) {
+        int eg = req["expect_generation"].get<int>();
+        if (eg != d.generation)
+            return {{"ok", false}, {"error", "stale_generation"}, {"expected", eg},
+                    {"actual", d.generation}, {"rolled_back", false}, {"tainted", d.tainted}};
+    }
+
+    // t_sync: settle any in-flight work before touching weights
+    double t0 = now_ms();
+    if (d.ctx) llama_synchronize(d.ctx);
+    if (d.ctx_mtp) llama_synchronize(d.ctx_mtp);
+    double t_sync = since_ms(t0);
+
+    // guard pass (no writes yet)
+    json guard_detail = json::array();
+    for (const auto & e : extents) {
+        std::string detail;
+        std::string g = guard_extent(d, e, detail);
+        if (!g.empty()) guard_detail.push_back({{"tensor", e.name}, {"error", g}});
+    }
+    if (!guard_detail.empty())
+        return {{"ok", false}, {"error", guard_detail[0]["error"]}, {"detail", guard_detail},
+                {"rolled_back", false}, {"tainted", d.tainted}, {"generation", d.generation}};
+
+    // per-extent base sha check against live bytes
+    std::vector<std::vector<uint8_t>> base_bytes(extents.size());
+    for (size_t i = 0; i < extents.size(); i++) {
+        const WlxExtent & e = extents[i];
+        ggml_tensor * t = d.disc.tensors[e.name].t;
+        base_bytes[i].resize(e.size);
+        if (e.size) ggml_backend_tensor_get(t, base_bytes[i].data(), size_t(e.mem_offset), e.size);
+        std::string live = sha256_hex(base_bytes[i].data(), base_bytes[i].size());
+        std::string expect = sha_hex_from_bytes(e.base_sha);
+        if (live != expect)
+            return {{"ok", false}, {"error", "base_sha_mismatch"}, {"tensor", e.name},
+                    {"extent_index", i}, {"live_sha256", live}, {"rolled_back", false},
+                    {"tainted", d.tainted}, {"generation", d.generation}};
+    }
+
+    // write pass with optional fault injection
+    int fail_at = -1;
+    if (req.contains("fault") && req["fault"].contains("fail_write_at"))
+        fail_at = req["fault"]["fail_write_at"].get<int>();
+
+    double t_write = 0, t_readback = 0;
+    size_t written = 0;
+    std::string fail_reason;
+    for (size_t i = 0; i < extents.size(); i++) {
+        if (int(i) == fail_at) { fail_reason = "fault_injected"; break; }
+        const WlxExtent & e = extents[i];
+        ggml_tensor * t = d.disc.tensors[e.name].t;
+        double tw = now_ms();
+        if (e.size) ggml_backend_tensor_set(t, e.data.data(), size_t(e.mem_offset), e.size);
+        t_write += since_ms(tw);
+        double tr = now_ms();
+        std::vector<uint8_t> rb(e.size);
+        if (e.size) ggml_backend_tensor_get(t, rb.data(), size_t(e.mem_offset), e.size);
+        std::string rb_sha = sha256_hex(rb.data(), rb.size());
+        std::string expect = sha_hex_from_bytes(e.new_sha);
+        t_readback += since_ms(tr);
+        written = i + 1;
+        if (rb_sha != expect) { fail_reason = "readback_sha_mismatch"; break; }
+    }
+
+    if (!fail_reason.empty()) {
+        // rollback: restore base bytes for every extent already written
+        bool rollback_ok = true;
+        for (size_t i = 0; i < written; i++) {
+            ggml_tensor * t = d.disc.tensors[extents[i].name].t;
+            if (extents[i].size)
+                ggml_backend_tensor_set(t, base_bytes[i].data(), size_t(extents[i].mem_offset), extents[i].size);
+            std::vector<uint8_t> rb(extents[i].size);
+            if (extents[i].size)
+                ggml_backend_tensor_get(t, rb.data(), size_t(extents[i].mem_offset), extents[i].size);
+            if (sha256_hex(rb.data(), rb.size()) !=
+                sha256_hex(base_bytes[i].data(), base_bytes[i].size()))
+                rollback_ok = false;
+        }
+        if (!rollback_ok) d.tainted = true;
+        d.journal_event({{"event", "rollback"}, {"reason", fail_reason}, {"tainted", d.tainted},
+                         {"generation", d.generation}});
+        return {{"ok", false}, {"error", fail_reason}, {"extent_index", int(written) - 1},
+                {"rolled_back", true}, {"tainted", d.tainted}, {"generation", d.generation},
+                {"t_sync", t_sync}, {"t_write", t_write}, {"t_readback", t_readback}};
+    }
+
+    // commit: bump generation, invalidate KV cache, journal
+    d.generation++;
+    d.version_id = req.value("version_id", "");
+    double t_clear = d.clear_memory_timed();
+    d.journal_event({{"event", "apply"}, {"version_id", d.version_id},
+                     {"generation", d.generation}, {"n_extents", extents.size()}});
+
+    json per = json::array();
+    for (const auto & e : extents) {
+        ggml_tensor * t = d.disc.tensors[e.name].t;
+        std::vector<uint8_t> rb(e.size);
+        if (e.size) ggml_backend_tensor_get(t, rb.data(), size_t(e.mem_offset), e.size);
+        per.push_back({{"tensor", e.name}, {"mem_offset", e.mem_offset}, {"size", e.size},
+                       {"ok", true}, {"base_sha_ok", true},
+                       {"readback_sha", sha256_hex(rb.data(), rb.size())}});
+    }
+    return {{"ok", true}, {"generation", d.generation}, {"version_id", d.version_id},
+            {"per_extent", per}, {"outcome", "applied"},
+            {"t_sync", t_sync}, {"t_write", t_write}, {"t_readback", t_readback},
+            {"t_clear", t_clear}, {"tainted", false}};
+}
+
+json op_weights_apply_full(Driver & d, const json & req) {
+    if (!req.contains("tensor") || !req.contains("file"))
+        return {{"ok", false}, {"error", "missing tensor/file"}};
+    std::string name = req["tensor"].get<std::string>();
+    auto it = d.disc.tensors.find(name);
+    if (it == d.disc.tensors.end())
+        return {{"ok", false}, {"error", "unknown_tensor"}, {"tensor", name}};
+    if (d.tainted)
+        return {{"ok", false}, {"error", "tainted"}, {"tainted", true}};
+    if (req.contains("expect_generation")) {
+        int eg = req["expect_generation"].get<int>();
+        if (eg != d.generation)
+            return {{"ok", false}, {"error", "stale_generation"}, {"expected", eg},
+                    {"actual", d.generation}};
+    }
+    ggml_tensor * t = it->second.t;
+    const WeightInfo & wi = it->second;
+    std::vector<uint8_t> blob;
+    if (!read_file_bytes(req["file"].get<std::string>(), blob))
+        return {{"ok", false}, {"error", "file unreadable"}};
+    int64_t nb = ggml_nbytes(t);
+    if (int64_t(blob.size()) > nb)
+        return {{"ok", false}, {"error", "out_of_bounds"}, {"tensor", name},
+                {"size", blob.size()}, {"nbytes", nb}};
+    if (wi.writable == "none")
+        return {{"ok", false}, {"error", "readonly_buffer"}, {"tensor", name}};
+    if (wi.writable == "partial" && blob.size() != size_t(nb))
+        return {{"ok", false}, {"error", "repack_whole_tensor_only"}, {"tensor", name}};
+
+    double t0 = now_ms();
+    if (d.ctx) llama_synchronize(d.ctx);
+    if (d.ctx_mtp) llama_synchronize(d.ctx_mtp);
+    double t_sync = since_ms(t0);
+
+    double tw = now_ms();
+    if (!blob.empty()) ggml_backend_tensor_set(t, blob.data(), 0, blob.size());
+    double t_write = since_ms(tw);
+    double tr = now_ms();
+    std::vector<uint8_t> rb(blob.size());
+    if (!blob.empty()) ggml_backend_tensor_get(t, rb.data(), 0, blob.size());
+    double t_readback = since_ms(tr);
+
+    d.generation++;
+    d.version_id = req.value("version_id", "");
+    double t_clear = d.clear_memory_timed();
+    d.journal_event({{"event", "apply"}, {"version_id", d.version_id},
+                     {"generation", d.generation}, {"tensor", name}, {"mode", "full"}});
+
+    return {{"ok", true}, {"tensor", name}, {"nbytes", int64_t(blob.size())},
+            {"readback_sha", sha256_hex(rb.data(), rb.size())}, {"verify", "output_only"},
+            {"generation", d.generation}, {"version_id", d.version_id},
+            {"t_sync", t_sync}, {"t_write", t_write}, {"t_readback", t_readback},
+            {"t_clear", t_clear}, {"tainted", d.tainted}};
+}
+
+json op_hook_set(Driver & d, const json & req) {
+    if (!req.contains("hook") || !req["hook"].is_object())
+        return {{"ok", false}, {"error", "missing hook"}};
+    int n_new = 0;
+    for (auto & [layer_s, experts] : req["hook"].items()) {
+        int layer = 0;
+        try { layer = std::stoi(layer_s); } catch (...) {
+            return {{"ok", false}, {"error", "bad layer key: " + layer_s}};
+        }
+        if (!experts.is_object()) return {{"ok", false}, {"error", "hook.expert not object"}};
+        for (auto & [expert_s, spec] : experts.items()) {
+            int expert = 0;
+            try { expert = std::stoi(expert_s); } catch (...) {
+                return {{"ok", false}, {"error", "bad expert key: " + expert_s}};
+            }
+            double bias = spec.value("bias", 0.0);
+            bool disabled = spec.value("disabled", false);
+            HookKey k{layer, expert};
+            if (!d.hooks.count(k)) n_new++;
+            d.hooks[k] = {bias, disabled};
+        }
+    }
+    // router hooks change routing -> KV cache must be invalidated (R9-05 §4)
+    double t_clear = d.clear_memory_timed();
+    std::string fp = d.hook_fingerprint();
+    return {{"ok", true}, {"state_fingerprint", fp}, {"n_hooks", int(d.hooks.size())},
+            {"n_new", n_new}, {"t_clear", t_clear}};
+}
+
+json op_lora_load(Driver & d, const json & req) {
+    if (!req.contains("file") || !req.contains("id"))
+        return {{"ok", false}, {"error", "missing file/id"}};
+    std::string path = req["file"].get<std::string>();
+    std::string id = req["id"].get<std::string>();
+    std::vector<uint8_t> blob;
+    if (!read_file_bytes(path, blob))
+        return {{"ok", false}, {"error", "lora file unreadable"}};
+
+    gguf_init_params params;
+    params.no_alloc = true;
+    params.ctx = nullptr;
+    gguf_context * g = gguf_init_from_file(path.c_str(), params);
+    if (!g) return {{"ok", false}, {"error", "lora file not a valid GGUF"}};
+    int64_t n_tensors = gguf_get_n_tensors(g);
+    int64_t n_lora = 0;
+    for (int64_t i = 0; i < n_tensors; i++) {
+        const char * tn = gguf_get_tensor_name(g, i);
+        if (tn && strstr(tn, "lora") != nullptr) n_lora++;
+    }
+    gguf_free(g);
+
+    json rec;
+    rec["path"] = path;
+    rec["n_tensors"] = n_tensors;
+    rec["n_lora_tensors"] = n_lora;
+    rec["file_sha256"] = sha256_hex(blob.data(), blob.size());
+    d.loras[id] = rec;
+    // LoRA registration changes routing/weights context -> invalidate cache
+    double t_clear = d.clear_memory_timed();
+    return {{"ok", true}, {"id", id}, {"n_tensors", n_tensors},
+            {"n_lora_tensors", n_lora}, {"file_sha256", rec["file_sha256"]},
+            {"registered", int(d.loras.size())}, {"t_clear", t_clear}};
+}
+
+json op_memory_clear(Driver & d) {
+    double t_clear = d.clear_memory_timed();
+    return {{"ok", true}, {"clears_total", d.clears_total}, {"t_clear", t_clear}};
+}
+
+json op_engine_status(Driver & d) {
+    json j;
+    j["generation"]   = d.generation;
+    j["version_id"]   = d.version_id;
+    j["tainted"]      = d.tainted;
+    j["moe_cache_mib"] = 0;
+    j["load_mode"]    = d.load_mode_str;
+    j["repack"]       = false;
+    j["clears_total"] = d.clears_total;
+    j["n_tensors"]    = int(d.disc.tensors.size());
+    j["mtp"]          = d.disc.mtp;
+    j["build_hash"]   = d.build_hash;
+    return j;
+}
+
+} // namespace
+
+// ------------------------------------------------------------------ main ----
+
+int main(int argc, char ** argv) {
+    std::string model_path;
+    std::string mode = "serve-jsonl";
+    int ctx_size = 0;          // 0 = from model
+    int threads = 2;
+    bool use_mmap = false;
+    bool want_mtp = true;
+    std::string journal_path;
+
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        auto next = [&](const char * what) -> std::string {
+            if (i + 1 >= argc) { fprintf(stderr, "wl-driver: %s needs a value\n", what); exit(2); }
+            return argv[++i];
+        };
+        if (a == "--model") model_path = next("--model");
+        else if (a == "--mode") mode = next("--mode");
+        else if (a == "--ctx") ctx_size = std::stoi(next("--ctx"));
+        else if (a == "--threads") threads = std::stoi(next("--threads"));
+        else if (a == "--mmap") use_mmap = true;
+        else if (a == "--mtp") want_mtp = (next("--mtp") != "0");
+        else if (a == "--journal") journal_path = next("--journal");
+        else { fprintf(stderr, "wl-driver: unknown arg %s\n", a.c_str()); return 2; }
+    }
+
+    if (model_path.empty()) { fprintf(stderr, "wl-driver: --model is required\n"); return 2; }
+    if (mode != "serve-jsonl") {
+        fprintf(stderr, "wl-driver: unsupported mode %s (only serve-jsonl)\n", mode.c_str());
+        return 2;
+    }
+
+    Driver d;
+    d.model_path = model_path;
+    d.use_mmap = use_mmap;
+    d.build_hash = sha256_hex(std::string("wl-driver b13115 r9b e08 |") + __DATE__ + " " + __TIME__);
+    if (!journal_path.empty()) { d.journal_path = journal_path; d.journal.open(journal_path, std::ios::app); }
+
+    llama_backend_init();
+
+    // ---- model load (CPU edit profile: no GPU layers, writable buffers) ----
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = 0;
+    mparams.load_mode = use_mmap ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
+    mparams.check_tensors = false;
+    mparams.load_mtp = want_mtp;
+
+    d.load_mode_str = use_mmap ? "mmap" : "none";
+
+    d.model = llama_model_load_from_file(model_path.c_str(), mparams);
+    if (!d.model && want_mtp) {
+        fprintf(stderr, "wl-driver: load with MTP failed; retrying without MTP\n");
+        mparams.load_mtp = false;
+        d.model = llama_model_load_from_file(model_path.c_str(), mparams);
+        want_mtp = false;
+    }
+    if (!d.model) {
+        json err = {{"event", "error"}, {"error", "model_load_failed"}, {"model", model_path}};
+        std::cout << err.dump() << std::endl;
+        return 1;
+    }
+
+    // ---- contexts with cb_eval discovery ----
+    auto make_ctx = [&](llama_context_type ctype, Discovery * disc) -> llama_context * {
+        llama_context_params cparams = llama_context_default_params();
+        cparams.n_ctx = ctx_size > 0 ? uint32_t(ctx_size) : 0; // 0 = from model
+        cparams.n_batch = 64;
+        cparams.n_threads = threads;
+        cparams.moe_cache_size = 0;                 // guard: MoE cache off (R9-05 §3)
+        cparams.ctx_type = ctype;
+        cparams.cb_eval = cb_eval_scan;
+        cparams.cb_eval_user_data = disc;
+        return llama_init_from_model(d.model, cparams);
+    };
+
+    d.ctx = make_ctx(LLAMA_CONTEXT_TYPE_DEFAULT, &d.disc);
+    if (!d.ctx) {
+        std::cout << json({{"event", "error"}, {"error", "ctx_init_failed"}}).dump() << std::endl;
+        llama_model_free(d.model);
+        llama_backend_free();
+        return 1;
+    }
+
+    // warmup decode on the default context -> discovers trunk tensors
+    if (!d.warmup())
+        fprintf(stderr, "wl-driver: warmup decode on default ctx failed\n");
+
+    // optional MTP context -> discovers NextN tensors (completeness)
+    if (want_mtp && llama_model_n_layer_nextn(d.model) > 0) {
+        d.ctx_mtp = make_ctx(LLAMA_CONTEXT_TYPE_MTP, &d.disc);
+        if (d.ctx_mtp) {
+            if (!d.warmup_mtp()) {
+                fprintf(stderr, "wl-driver: warmup decode on MTP ctx failed\n");
+                llama_free(d.ctx_mtp);
+                d.ctx_mtp = nullptr;
+            } else {
+                d.disc.mtp = true;
+            }
+        }
+    }
+
+    // ---- ready event ----
+    char expert_buf[32] = {0};
+    int n_expert = 0;
+    if (llama_model_meta_val_str(d.model, "qwen4exp.expert_count", expert_buf, sizeof(expert_buf)) == 0)
+        n_expert = atoi(expert_buf);
+
+    json ready;
+    ready["event"] = "ready";
+    ready["build_hash"] = d.build_hash;
+    ready["cuda"] = false;
+    ready["n_embd"] = llama_model_n_embd(d.model);
+    ready["n_layer"] = llama_model_n_layer(d.model);
+    ready["n_expert"] = n_expert;
+    ready["n_tensors_discovered"] = int(d.disc.tensors.size());
+    ready["mtp"] = d.disc.mtp;
+    ready["model"] = model_path;
+    std::cout << ready.dump() << std::endl;
+
+    // ---- JSONL request loop ----
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty()) continue;
+        json req = json::parse(line, nullptr, false);
+        if (req.is_discarded()) {
+            std::cout << json({{"ok", false}, {"error", "parse_error"}}).dump() << std::endl;
+            continue;
+        }
+        std::string op = req.value("op", "");
+        json rid;
+        if (req.contains("request_id")) rid["request_id"] = req["request_id"];
+
+        json resp;
+        try {
+            if (op == "weights.caps")           { resp = {{"op", op}}; resp.update(op_weights_caps(d)); }
+            else if (op == "weights.read")      { resp = {{"op", op}}; resp.update(op_weights_read(d, req)); }
+            else if (op == "weights.apply")     { resp = {{"op", op}}; resp.update(op_weights_apply(d, req)); }
+            else if (op == "weights.apply_full"){ resp = {{"op", op}}; resp.update(op_weights_apply_full(d, req)); }
+            else if (op == "hook.set")          { resp = {{"op", op}}; resp.update(op_hook_set(d, req)); }
+            else if (op == "lora.load")         { resp = {{"op", op}}; resp.update(op_lora_load(d, req)); }
+            else if (op == "memory.clear")      { resp = {{"op", op}}; resp.update(op_memory_clear(d)); }
+            else if (op == "engine.status")     { resp = {{"op", op}}; resp.update(op_engine_status(d)); }
+            else if (op == "quit") {
+                json q = {{"op", op}, {"ok", true}};
+                for (auto & [k, v] : rid.items()) q[k] = v;
+                std::cout << q.dump() << std::endl;
+                break;
+            } else {
+                resp = {{"op", op}, {"ok", false}, {"error", "unknown_op"}};
+            }
+        } catch (const std::exception & ex) {
+            resp = {{"op", op}, {"ok", false}, {"error", std::string("exception: ") + ex.what()}};
+        }
+        for (auto & [k, v] : rid.items()) resp[k] = v;
+        std::cout << resp.dump() << std::endl;
+    }
+
+    // ---- cleanup ----
+    if (d.ctx_mtp) llama_free(d.ctx_mtp);
+    if (d.ctx) llama_free(d.ctx);
+    if (d.model) llama_model_free(d.model);
+    llama_backend_free();
+    return 0;
+}

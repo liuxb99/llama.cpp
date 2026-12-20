@@ -1,8 +1,11 @@
 // tools/wl-driver — WeightLab R9 JSON-pipe driver for llama.cpp b13115 (E-08).
 //
-// Single-file CPU driver implementing the 8 R9 ops over stdin/stdout JSONL:
+// Single-file CPU driver implementing the R9 ops over stdin/stdout JSONL:
 //   weights.caps / weights.read / weights.apply / weights.apply_full /
-//   hook.set / lora.load / memory.clear / engine.status  (+ quit).
+//   hook.set / lora.load / memory.clear / engine.status / engine.infer
+//   (+ quit). engine.infer (R9 Agent C / P1) runs a deterministic greedy
+//   (or seeded-temperature) generation over a prompt, returning per-step
+//   logits fingerprints, KV high-water marks and timings.
 //
 // Discovery route 1 (R9-02 §2): zero core-file modification. The model is
 // loaded with n_gpu_layers=0 and a cb_eval callback on both the default and
@@ -190,12 +193,16 @@ struct Discovery {
 
     static void scan(ggml_tensor * t, Discovery * d) {
         if (!t) return;
-        // weight leaves: op NONE with a name and an allocated buffer
-        if (t->op == GGML_OP_NONE && t->name && t->name[0] && t->buffer) d->record(t);
+        // weight leaves: named tensors with an allocated buffer. cb_eval
+        // visits every graph node, so leaves are recorded directly; the src
+        // walk is a belt-and-braces net for views/permutes wrapping a
+        // named weight (audit fix: previously only GGML_OP_NONE srcs were
+        // recorded, which could miss a weight reachable solely via a view).
+        if (t->name && t->name[0] && t->buffer) d->record(t);
         for (int i = 0; i < GGML_MAX_SRC; i++) {
             ggml_tensor * s = t->src[i];
             if (!s) continue;
-            if (s->op == GGML_OP_NONE && s->name && s->name[0] && s->buffer) d->record(s);
+            if (s->name && s->name[0] && s->buffer) d->record(s);
         }
     }
 };
@@ -223,6 +230,7 @@ struct Driver {
     std::string model_path;
     std::string load_mode_str = "none";
     bool use_mmap = false;
+    int  gpu_layers = 0;                // R9 Agent C / P6: partial offload depth
 
     int  generation = 0;
     std::string version_id;
@@ -419,14 +427,25 @@ json op_weights_read(Driver & d, const json & req) {
     json per = json::array();
     for (const auto & e : extents) {
         std::string name = e.value("tensor", "");
-        uint64_t mem_off = e.value("mem_offset", 0);
-        uint64_t size    = e.value("size", 0);
+        // audit fix (P0): read sizes as int64 so a negative JSON number is
+        // rejected instead of wrapping, and do the bounds test without
+        // overflow (mem_off + size can exceed uint64 with hostile inputs).
+        uint64_t mem_off = e.contains("mem_offset") && e["mem_offset"].is_number()
+                               ? (e["mem_offset"].get<int64_t>() >= 0 ? uint64_t(e["mem_offset"].get<int64_t>()) : ~uint64_t(0))
+                               : 0;
+        uint64_t size    = e.contains("size") && e["size"].is_number()
+                               ? (e["size"].get<int64_t>() >= 0 ? uint64_t(e["size"].get<int64_t>()) : ~uint64_t(0))
+                               : 0;
+        if (e.contains("mem_offset") && e["mem_offset"].is_number() && e["mem_offset"].get<int64_t>() < 0)
+            return {{"ok", false}, {"error", "negative_mem_offset"}, {"tensor", name}};
+        if (e.contains("size") && e["size"].is_number() && e["size"].get<int64_t>() < 0)
+            return {{"ok", false}, {"error", "negative_size"}, {"tensor", name}};
         auto it = d.disc.tensors.find(name);
         if (it == d.disc.tensors.end())
             return {{"ok", false}, {"error", "unknown_tensor"}, {"tensor", name}};
         ggml_tensor * t = it->second.t;
         int64_t nb = ggml_nbytes(t);
-        if (mem_off + size > uint64_t(nb))
+        if (size > uint64_t(nb) || mem_off > uint64_t(nb) - size)
             return {{"ok", false}, {"error", "out_of_bounds"}, {"tensor", name},
                     {"mem_offset", mem_off}, {"size", size}, {"nbytes", nb}};
         std::vector<uint8_t> buf(static_cast<size_t>(size)); // zeroed elems; static_cast avoids most-vexing-parse
@@ -444,10 +463,27 @@ static std::string guard_extent(Driver & d, const WlxExtent & e, std::string & d
     ggml_tensor * t = it->second.t;
     const WeightInfo & wi = it->second;
     int64_t nb = ggml_nbytes(t);
-    if (e.mem_offset + e.size > uint64_t(nb)) { detail = "out_of_bounds"; return "out_of_bounds"; }
+    // audit fix (P0): overflow-safe bounds test (mem_off + size can wrap).
+    if (e.size > uint64_t(nb) || e.mem_offset > uint64_t(nb) - e.size) {
+        detail = "out_of_bounds"; return "out_of_bounds";
+    }
     if (wi.writable == "none") { detail = "readonly_buffer"; return "readonly_buffer"; }
     if (wi.writable == "partial" && !(e.mem_offset == 0 && e.size == uint64_t(nb))) {
         detail = "repack_whole_tensor_only"; return "repack_whole_tensor_only";
+    }
+    // audit fix (P0): extents on block-quantized tensors must cover whole
+    // quant blocks (block-aligned offset and block-multiple size) unless
+    // they span the entire tensor. A sub-block write splits a block's
+    // scale/quant bytes across two transactions; the sha guard cannot see
+    // that corruption class, so reject it here.
+    if (e.size && e.size != uint64_t(nb)) {
+        const struct ggml_type_traits * tt = ggml_get_type_traits(t->type);
+        if (tt && tt->is_quantized && tt->type_size > 0) {
+            uint64_t blk = uint64_t(tt->type_size);
+            if (e.mem_offset % blk != 0 || e.size % blk != 0) {
+                detail = "quant_block_misaligned"; return "quant_block_misaligned";
+            }
+        }
     }
     return "";
 }
@@ -711,7 +747,225 @@ json op_engine_status(Driver & d) {
     j["n_tensors"]    = int(d.disc.tensors.size());
     j["mtp"]          = d.disc.mtp;
     j["build_hash"]   = d.build_hash;
+    // R9 Agent C / P4+P6 honesty: offload config, where weights actually
+    // live (buffer names recorded at discovery time), KV high-water mark.
+    j["gpu_layers"]   = d.gpu_layers;
+    int cuda_buffers = 0;
+    for (const auto & kv : d.disc.tensors)
+        if (kv.second.buffer.find("CUDA") != std::string::npos) cuda_buffers++;
+    j["cuda_buffers"] = cuda_buffers;
+    if (d.ctx) {
+        llama_memory_t mem = llama_get_memory(d.ctx);
+        llama_pos p = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
+        j["kv_tokens"] = (mem && p > 0) ? int64_t(p + 1) : int64_t(0);
+    } else {
+        j["kv_tokens"] = int64_t(0);
+    }
     return j;
+}
+
+// honest GPU reporting (R9 Agent C / P3): enumerate registered backends
+// instead of hardcoding. `has_cuda` is true only when a CUDA-registered
+// backend is present in THIS build.
+json gpu_devices_report(bool & has_cuda) {
+    has_cuda = false;
+    json devs = json::array();
+    for (size_t r = 0; r < ggml_backend_reg_count(); r++) {
+        ggml_backend_reg_t reg = ggml_backend_reg_get(r);
+        if (!reg) continue;
+        const char * rname = ggml_backend_reg_name(reg);
+        const bool reg_cuda = rname && strcmp(rname, "CUDA") == 0;
+        if (reg_cuda) has_cuda = true;
+        for (size_t i = 0; i < ggml_backend_reg_dev_count(reg); i++) {
+            ggml_backend_dev_t dev = ggml_backend_reg_dev_get(reg, i);
+            if (!dev) continue;
+            const char * dname = ggml_backend_dev_name(dev);
+            const char * ddesc = ggml_backend_dev_description(dev);
+            const std::string dn  = dname ? dname : "";
+            const std::string dd  = ddesc ? ddesc : "";
+            if (dd.find("CUDA") != std::string::npos) has_cuda = true;
+            devs.push_back({{"reg", rname ? rname : ""}, {"name", dn},
+                            {"description", dd}, {"type", int(ggml_backend_dev_type(dev))}});
+        }
+    }
+    return devs;
+}
+
+// ------------------------------------------------------------- engine.infer ----
+// R9 Agent C / P1: deterministic generation. Greedy by default; optional
+// seeded temperature sampling. Chunked prefill + one decode per generated
+// token; every step's logits are fingerprinted over the raw float bytes, so
+// two runs over identical weights are bit-comparable (P5 restoration gate).
+json op_engine_infer(Driver & d, const json & req) {
+    if (!req.contains("prompt") || !req["prompt"].is_string())
+        return {{"ok", false}, {"error", "missing prompt"}};
+    const std::string prompt = req["prompt"].get<std::string>();
+    int n_predict = 8;
+    if (req.contains("n_predict") && req["n_predict"].is_number())
+        n_predict = req["n_predict"].get<int>();
+    if (n_predict <= 0 || n_predict > 4096)
+        return {{"ok", false}, {"error", "n_predict out of range (1..4096)"}};
+    const bool reset = !(req.contains("reset") && req["reset"].is_boolean() && !req["reset"].get<bool>());
+    double temperature = 0.0;
+    if (req.contains("temperature") && req["temperature"].is_number())
+        temperature = req["temperature"].get<double>();
+    uint32_t seed = 1337;
+    if (req.contains("seed") && req["seed"].is_number())
+        seed = uint32_t(req["seed"].get<int64_t>());
+
+    if (d.tainted)
+        return {{"ok", false}, {"error", "tainted"}, {"tainted", true}, {"generation", d.generation}};
+
+    const llama_vocab * vocab = llama_model_get_vocab(d.model);
+    if (!vocab) return {{"ok", false}, {"error", "vocab_unavailable"}};
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+    if (n_vocab <= 0) return {{"ok", false}, {"error", "bad_vocab_size"}};
+
+    // tokenize (no special tokens: the prompt is fed raw, deterministically)
+    int32_t n_max = int32_t(prompt.size()) + 16;
+    std::vector<llama_token> ptoks(static_cast<size_t>(n_max)); // cast avoids most-vexing-parse
+    int32_t n_prompt = llama_tokenize(vocab, prompt.data(), int32_t(prompt.size()),
+                                      ptoks.data(), n_max, false, false);
+    if (n_prompt < 0) { // buffer too small -> exact size on retry
+        n_max = -n_prompt;
+        ptoks.resize(size_t(n_max));
+        n_prompt = llama_tokenize(vocab, prompt.data(), int32_t(prompt.size()),
+                                  ptoks.data(), n_max, false, false);
+    }
+    if (n_prompt <= 0) return {{"ok", false}, {"error", "empty_tokenization"}};
+
+    llama_memory_t mem = llama_get_memory(d.ctx);
+    const llama_pos kv_before = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
+    double t_clear = 0;
+    if (reset) t_clear = d.clear_memory_timed();
+
+    // sampler chain: greedy (temp<=0) or seeded temperature sampling
+    llama_sampler * chain = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    if (temperature > 0.0) {
+        llama_sampler_chain_add(chain, llama_sampler_init_temp((float) temperature));
+        llama_sampler_chain_add(chain, llama_sampler_init_dist(seed));
+    } else {
+        llama_sampler_chain_add(chain, llama_sampler_init_greedy());
+    }
+
+    std::vector<llama_token_data> cand(static_cast<size_t>(n_vocab)); // cast avoids most-vexing-parse
+    for (int32_t v = 0; v < n_vocab; v++) cand[size_t(v)] = { llama_token(v), 0.0f, 0.0f };
+    llama_token_data_array cur; cur.data = cand.data(); cur.size = cand.size();
+    cur.selected = 0; cur.sorted = false;
+
+    std::vector<json> steps;
+    std::vector<int32_t> gen_tokens;
+    std::vector<std::string> pieces;
+    std::string fingerprint_acc; // concatenated per-step sha strings
+    double t_prefill = 0, t_gen = 0;
+    bool ok = true;
+    std::string err;
+
+    // batch_ext with explicit positions + logits output flags.
+    // llama_batch_get_one leaves logits unset -> the context never allocates a
+    // logits row and llama_get_logits_ith returns null ("logits_unavailable").
+    llama_batch_ext * bext = llama_batch_ext_init(d.ctx);
+    if (!bext) return {{"ok", false}, {"error", "batch_ext_init_failed"}};
+    llama_pos n_past = reset ? 0 : kv_before; // positions continue from the KV high-water mark
+
+    // chunked prefill (chunk size matches ctx n_batch=64)
+    const int32_t chunk = 64;
+    for (int32_t p = 0; p < n_prompt; p += chunk) {
+        const int32_t n = std::min(chunk, n_prompt - p);
+        llama_batch_ext_clear(bext);
+        for (int32_t i = 0; i < n; i++) {
+            const int32_t idx = llama_batch_ext_add_token(bext, 0, ptoks[size_t(p + i)]);
+            if (idx < 0) { ok = false; err = "batch_add_failed"; break; }
+            const llama_pos pos = n_past + i;
+            if (!llama_batch_ext_set_pos(bext, idx, &pos)) { ok = false; err = "batch_set_pos_failed"; break; }
+        }
+        if (!ok) break;
+        // request logits for the final prompt token: that row is the distribution
+        // the first generated token is sampled from
+        if (p + n == n_prompt &&
+            !llama_batch_ext_set_output_logits(bext, n - 1, true)) {
+            ok = false; err = "batch_set_logits_failed"; break;
+        }
+        double tw = now_ms();
+        if (llama_process(d.ctx, LLAMA_PROCESS_TYPE_DECODE, bext) != 0) { ok = false; err = "decode_failed_prefill"; break; }
+        t_prefill += since_ms(tw);
+        n_past += n;
+    }
+
+    if (ok) {
+        for (int i = 0; i < n_predict; i++) {
+            // i = -1 resolves to the last output row (canonical llama.cpp idiom):
+            // output_resolve_row maps batch-token indices -> rows, and the output
+            // flag may sit at an arbitrary batch position, so never assume row 0.
+            float * logits = llama_get_logits_ith(d.ctx, -1);
+            if (!logits) { ok = false; err = "logits_unavailable"; break; }
+            const std::string lsha =
+                sha256_hex(reinterpret_cast<const uint8_t*>(logits), size_t(n_vocab) * sizeof(float));
+            for (int32_t v = 0; v < n_vocab; v++) cand[size_t(v)].logit = logits[v];
+            cur.selected = 0; cur.sorted = false;
+            llama_sampler_apply(chain, &cur);
+            if (cur.selected < 0 || size_t(cur.selected) >= cand.size()) {
+                ok = false; err = "sampler_selection_failed"; break;
+            }
+            const llama_token tok = cand[size_t(cur.selected)].id;
+            llama_sampler_accept(chain, tok);
+
+            char piece_buf[512];
+            const int32_t np = llama_token_to_piece(vocab, tok, piece_buf, int32_t(sizeof(piece_buf)), 0, true);
+            const std::string piece = np > 0 ? std::string(piece_buf, size_t(np)) : std::string("<decode_err>");
+
+            gen_tokens.push_back(int32_t(tok));
+            pieces.push_back(piece);
+            steps.push_back({{"step", i}, {"token", int(tok)}, {"piece", piece},
+                             {"logits_sha256", lsha}, {"top_logit", logits[int(cur.selected)]}});
+            fingerprint_acc += lsha;
+
+            llama_batch_ext_clear(bext);
+            const int32_t idx = llama_batch_ext_add_token(bext, 0, tok);
+            if (idx < 0) { ok = false; err = "batch_add_failed"; break; }
+            if (!llama_batch_ext_set_pos(bext, idx, &n_past) ||
+                !llama_batch_ext_set_output_logits(bext, idx, true)) {
+                ok = false; err = "batch_set_failed"; break;
+            }
+            double tw = now_ms();
+            if (llama_process(d.ctx, LLAMA_PROCESS_TYPE_DECODE, bext) != 0) { ok = false; err = "decode_failed_gen"; break; }
+            t_gen += since_ms(tw);
+            n_past++;
+        }
+    }
+
+    llama_synchronize(d.ctx);
+    llama_batch_ext_free(bext);
+    llama_sampler_free(chain);
+    const llama_pos kv_after = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
+
+    json resp;
+    resp["generation"]  = d.generation;
+    resp["version_id"]  = d.version_id;
+    resp["tainted"]     = d.tainted;
+    resp["temperature"] = temperature;
+    resp["seed"]        = seed;
+    resp["reset"]       = reset;
+    resp["kv_before"]   = int64_t(kv_before);
+    resp["kv_after"]    = int64_t(kv_after);
+    resp["t_prefill"]   = t_prefill;
+    resp["t_generate"]  = t_gen;
+    resp["t_clear"]     = t_clear;
+    if (!ok) {
+        resp["ok"] = false;
+        resp["error"] = err;
+        resp["steps"] = steps;
+        return resp;
+    }
+    resp["ok"]            = true;
+    resp["n_prompt_tokens"] = n_prompt;
+    resp["n_generated"]   = int(gen_tokens.size());
+    resp["tokens"]        = gen_tokens;
+    resp["pieces"]        = pieces;
+    resp["steps"]         = steps;
+    resp["fingerprint"]   = sha256_hex(fingerprint_acc);
+    resp["ms_per_token"]  = gen_tokens.empty() ? 0.0 : t_gen / double(gen_tokens.size());
+    return resp;
 }
 
 } // namespace
@@ -725,6 +979,7 @@ int main(int argc, char ** argv) {
     int threads = 2;
     bool use_mmap = false;
     bool want_mtp = true;
+    int gpu_layers = 0;        // R9 Agent C / P6: partial offload depth
     std::string journal_path;
 
     for (int i = 1; i < argc; i++) {
@@ -739,6 +994,7 @@ int main(int argc, char ** argv) {
         else if (a == "--threads") threads = std::stoi(next("--threads"));
         else if (a == "--mmap") use_mmap = true;
         else if (a == "--mtp") want_mtp = (next("--mtp") != "0");
+        else if (a == "--gpu-layers") gpu_layers = std::stoi(next("--gpu-layers"));
         else if (a == "--journal") journal_path = next("--journal");
         else { fprintf(stderr, "wl-driver: unknown arg %s\n", a.c_str()); return 2; }
     }
@@ -752,14 +1008,15 @@ int main(int argc, char ** argv) {
     Driver d;
     d.model_path = model_path;
     d.use_mmap = use_mmap;
+    d.gpu_layers = gpu_layers;
     d.build_hash = sha256_hex(std::string("wl-driver b13115 r9b e08 |") + __DATE__ + " " + __TIME__);
     if (!journal_path.empty()) { d.journal_path = journal_path; d.journal.open(journal_path, std::ios::app); }
 
     llama_backend_init();
 
-    // ---- model load (CPU edit profile: no GPU layers, writable buffers) ----
+    // ---- model load (CPU edit profile; --gpu-layers enables partial offload) ----
     llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = 0;
+    mparams.n_gpu_layers = gpu_layers;
     mparams.load_mode = use_mmap ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
     mparams.check_tensors = false;
     mparams.load_mtp = want_mtp;
@@ -827,7 +1084,11 @@ int main(int argc, char ** argv) {
     json ready;
     ready["event"] = "ready";
     ready["build_hash"] = d.build_hash;
-    ready["cuda"] = false;
+    // honest GPU reporting (R9 Agent C / P3): enumerate this build's backends
+    bool has_cuda = false;
+    ready["gpu_devices"] = gpu_devices_report(has_cuda);
+    ready["cuda"] = has_cuda;
+    ready["gpu_layers"] = d.gpu_layers;
     ready["n_embd"] = llama_model_n_embd(d.model);
     ready["n_layer"] = llama_model_n_layer(d.model);
     ready["n_expert"] = n_expert;
@@ -859,6 +1120,7 @@ int main(int argc, char ** argv) {
             else if (op == "lora.load")         { resp = {{"op", op}}; resp.update(op_lora_load(d, req)); }
             else if (op == "memory.clear")      { resp = {{"op", op}}; resp.update(op_memory_clear(d)); }
             else if (op == "engine.status")     { resp = {{"op", op}}; resp.update(op_engine_status(d)); }
+            else if (op == "engine.infer")      { resp = {{"op", op}}; resp.update(op_engine_infer(d, req)); }
             else if (op == "quit") {
                 json q = {{"op", op}, {"ok", true}};
                 for (auto & [k, v] : rid.items()) q[k] = v;

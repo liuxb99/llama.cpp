@@ -11,7 +11,7 @@
 //   drvfuzz --driver <wl-driver.exe> --model <path.gguf>
 //           [--profile cpu-safe|extra-whole] [--ops 10000] [--seed 1]
 //           [--transcript <path>] [--stderr-log <path>] [--dump <caps.json>]
-//           [--mmap] [--gpu-layers N] [--max-applyfull-mib 256]
+//           [--mmap] [--gpu-layers N] [--ctx N] [--threads N] [--max-applyfull-mib 256]
 //           [--infer-fraction 0.05] [--tmpdir <dir>] [--verbose]
 //
 // Exit codes: 0 = PASS (0 crashes, 0 violations), 1 = FAIL, 2 = usage/startup.
@@ -318,6 +318,8 @@ int main(int argc, char ** argv) {
     unsigned seed = 1;
     bool use_mmap = false;
     int gpu_layers = -1;
+    long ctx = 0;          // R10: passthrough — real-model native ctx (1M) needs a 20 GiB KV cache
+    long threads = 0;      // that small-RAM ODA machines cannot commit; --ctx keeps legs runnable
     long max_applyfull_mib = 256;
     double infer_fraction = 0.05;
     bool verbose = false;
@@ -338,6 +340,8 @@ int main(int argc, char ** argv) {
         else if (a == "--dump")               dump = val();
         else if (a == "--tmpdir")             tmpdir = val();
         else if (a == "--gpu-layers")         gpu_layers = atoi(val().c_str());
+        else if (a == "--ctx")               ctx = strtol(val().c_str(), nullptr, 10);
+        else if (a == "--threads")           threads = strtol(val().c_str(), nullptr, 10);
         else if (a == "--max-applyfull-mib") max_applyfull_mib = strtol(val().c_str(), nullptr, 10);
         else if (a == "--infer-fraction")     infer_fraction = atof(val().c_str());
         else if (a == "--mmap")               use_mmap = true;
@@ -357,6 +361,8 @@ int main(int argc, char ** argv) {
     dargs.push_back("--edit-profile"); dargs.push_back(profile); // R10: driver parses --edit-profile (canonical per WL9-01 remediation)
     if (use_mmap) dargs.push_back("--mmap");
     if (gpu_layers >= 0) { dargs.push_back("--gpu-layers"); dargs.push_back(std::to_string(gpu_layers)); }
+    if (ctx > 0) { dargs.push_back("--ctx"); dargs.push_back(std::to_string(ctx)); }
+    if (threads > 0) { dargs.push_back("--threads"); dargs.push_back(std::to_string(threads)); }
     // R10: the dump file is consumed locally above (dump_sha lookup); the driver\n    // has no --discovery-dump flag (it would exit 2 on unknown arg before ready).
 
     DriverProc proc;
@@ -379,6 +385,14 @@ int main(int argc, char ** argv) {
         return 2;
     }
     if (verbose) fprintf(stderr, "drvfuzz: ready: %s\n", line.substr(0, 200).c_str());
+    // R10: the driver emits {"event":"error","error":...} and exits 1 when
+    // context init fails (e.g. KV cache larger than RAM); surface that here
+    // instead of dying later with a cryptic "no caps response".
+    if (ready.value("event", std::string()) != "ready") {
+        fprintf(stderr, "drvfuzz: driver did not reach ready state: %.200s\n", line.c_str());
+        proc.close_all();
+        return 2;
+    }
 
     // ---- caps: tensor pool ----
     auto send = [&](const std::string & l, std::string & resp) -> bool {

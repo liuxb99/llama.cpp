@@ -1,0 +1,302 @@
+{
+ "bundle_id": "afe6c719eaf9263e",
+ "commands": [
+  "python weightlab/r10/scripts/gates/gate_a1_7.py",
+  "build-r10/bin/wl-driver.exe --model D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf --threads 2  (JSONL stdin; engine.status / engine.infer / memory.clear per scenario)"
+ ],
+ "created_utc": "2026-12-21T20:29:22Z",
+ "driver": {
+  "binary": "build-r10/bin/wl-driver.exe",
+  "binary_bytes": 8991631,
+  "binary_sha256": "444ea5c3eaebeaed146a9185e77990b70f82a4327f05e63c041a778d55d7310b",
+  "build_flags": "CMAKE_BUILD_TYPE=Release; BUILD_SHARED_LIBS=OFF; GGML_CPU=ON; GGML_CPU_REPACK=ON; GGML_NATIVE=OFF; GGML_OPENMP=OFF; LLAMA_ALL_WARNINGS=ON; LLAMA_BUILD_APP=ON; LLAMA_BUILD_COMMON=ON; LLAMA_BUILD_EXAMPLES=ON; LLAMA_BUILD_SERVER=ON; LLAMA_BUILD_TESTS=OFF; LLAMA_BUILD_TOOLS=ON; WL_DRIVER_GIT_SHA=14ae481bfd3bc23c0fe95fe4b012df8f92c70d02",
+  "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+  "fork_commit": "14ae481bfd3bc23c0fe95fe4b012df8f92c70d02",
+  "profile": "cpu-safe"
+ },
+ "env": {
+  "arch": "AMD64",
+  "cc_version": "cc (Rev7, Built by MSYS2 project) 16.1.0",
+  "code": "ODA",
+  "cpu_flags": [
+   "model:Intel64 Family 6 Model 191 Stepping 2, GenuineIntel"
+  ],
+  "fp_contract": "IEEE-754 binary32/binary64, Release builds, no fast-math; gcc 16.1.0 MSYS2 ucrt64 Rev7, CMake/Ninja; GGML_NATIVE=OFF",
+  "go_version": "go version go1.26.5 windows/amd64",
+  "os": "Windows 11"
+ },
+ "gate_ids": [
+  "G-A1-7"
+ ],
+ "models": [
+  {
+   "name": "toy.gguf",
+   "path": "D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf",
+   "role": "toy",
+   "sha256": "f7d0c045fd8d7518443e1ef07c5a89c809a2472dd00bbeac9b19a9b8fa41ae1d",
+   "sha_source": "computed at bundle time",
+   "size": 10822272
+  }
+ ],
+ "raw_records": [
+  {
+   "bytes": 1089,
+   "path": "weightlab/r10/evidence-l1/G-A1-7/raw/s0_fresh_single_cached_token.jsonl",
+   "sha256": "e6e62ce965750a4b9024c8a15428307d3914da4eb0588854eff604fa19b54617"
+  },
+  {
+   "bytes": 3859,
+   "path": "weightlab/r10/evidence-l1/G-A1-7/raw/s1_one_token_prompt_one_decode.jsonl",
+   "sha256": "82401ea709732f54826edba02e039a9cfd11014e3d6598d5b2efa97451b4a03e"
+  },
+  {
+   "bytes": 2751,
+   "path": "weightlab/r10/evidence-l1/G-A1-7/raw/s2_multi_token_prompt_one_decode.jsonl",
+   "sha256": "d4a768238175435265a44f3ef6b0cd6a6c7d28dbdf1491738bc004a1bb550c8a"
+  },
+  {
+   "bytes": 1908,
+   "path": "weightlab/r10/evidence-l1/G-A1-7/raw/s3_cleared_kv_zero.jsonl",
+   "sha256": "7b8edea5f2b2b6d7c397203ca27b511414556d9bdb52ea223b5f123d810ee844"
+  },
+  {
+   "bytes": 7490,
+   "path": "weightlab/r10/evidence-l1/G-A1-7/spec.json",
+   "sha256": "68f0a8c16f746ea2b385ea982346b2c05c3a2d810dc30820b8f6e0ab62c055f2"
+  }
+ ],
+ "repo": {
+  "branch": "weightlab/r10-driver",
+  "commit": "337bf04cb5867c1432d8dc16b59ba5b84e7e2b62",
+  "head": "14ae481bfd3bc23c0fe95fe4b012df8f92c70d02",
+  "tree_clean": true,
+  "url": "https://github.com/ggml-org/llama.cpp.git"
+ },
+ "required_tests": [
+  {
+   "name": "G-A1-7 (kv_tokens boundary; CPU driver, toy GGUF)",
+   "status": "pass"
+  }
+ ],
+ "results": {
+  "G-A1-7": {
+   "defect": "WL9-22",
+   "gate": "G-A1-7",
+   "invariant_notes": [
+    "S0 fresh: exactly one cached token (warmup decode, p==0) -> kv_tokens == 1  [WL9-22 fix; old code reported 0]",
+    "s1_one_token_prompt_one_decode: kv_tokens == n_prompt+n_generated == 2 (p=1; p+1 accounting holds)",
+    "s2_multi_token_prompt_one_decode: kv_tokens == n_prompt+n_generated == 6 (p=5; p+1 accounting holds)",
+    "S3 after memory.clear: p==-1 -> kv_tokens == 0"
+   ],
+   "scenarios": {
+    "s0_fresh_single_cached_token": {
+     "exit_code": 0,
+     "launch_args": [
+      "D:/AI-llama-cpp/llama-wl-r10-driver/build-r10/bin/wl-driver.exe",
+      "--model",
+      "D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf",
+      "--threads",
+      "2"
+     ],
+     "ready": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "gpu_devices": [
+       {
+        "description": "13th Gen Intel(R) Core(TM) i7-13700HX",
+        "name": "CPU",
+        "reg": "CPU",
+        "type": 0
+       }
+      ],
+      "mtp": true,
+      "n_ctx": null,
+      "n_ctx_train": null,
+      "n_extra_tensors": null,
+      "n_tensors_discovered": 114
+     },
+     "status_fresh": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "generation": 0,
+      "kv_before": null,
+      "kv_tokens": 1,
+      "mem_private_bytes": 196272128,
+      "mem_working_set_bytes": 31145984
+     }
+    },
+    "s1_one_token_prompt_one_decode": {
+     "exit_code": 0,
+     "infer": {
+      "error": null,
+      "fingerprint": "14132aa6132d97f9615528afbb4b050b35e79c60970956c83ae34d7c5430c32b",
+      "kv_after": 1,
+      "kv_before": 0,
+      "ms_per_token": 0.844700038433075,
+      "n_generated": 1,
+      "n_prompt_tokens": 1,
+      "ok": true,
+      "pieces": [
+       "a"
+      ],
+      "tokens": [
+       10
+      ]
+     },
+     "launch_args": [
+      "D:/AI-llama-cpp/llama-wl-r10-driver/build-r10/bin/wl-driver.exe",
+      "--model",
+      "D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf",
+      "--threads",
+      "2"
+     ],
+     "ready": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "gpu_devices": [
+       {
+        "description": "13th Gen Intel(R) Core(TM) i7-13700HX",
+        "name": "CPU",
+        "reg": "CPU",
+        "type": 0
+       }
+      ],
+      "mtp": true,
+      "n_ctx": null,
+      "n_ctx_train": null,
+      "n_extra_tensors": null,
+      "n_tensors_discovered": 114
+     },
+     "status_after_infer": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "generation": 0,
+      "kv_before": null,
+      "kv_tokens": 2,
+      "mem_private_bytes": 196268032,
+      "mem_working_set_bytes": 31285248
+     },
+     "status_fresh": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "generation": 0,
+      "kv_before": null,
+      "kv_tokens": 1,
+      "mem_private_bytes": 196263936,
+      "mem_working_set_bytes": 31170560
+     }
+    },
+    "s2_multi_token_prompt_one_decode": {
+     "exit_code": 0,
+     "infer": {
+      "error": null,
+      "fingerprint": "3b9a928627c8697d395898f43ccfa01f865d810c967487acd6f8d6edd6bbbf6e",
+      "kv_after": 5,
+      "kv_before": 0,
+      "ms_per_token": 0.8716999888420105,
+      "n_generated": 1,
+      "n_prompt_tokens": 5,
+      "ok": true,
+      "pieces": [
+       "0"
+      ],
+      "tokens": [
+       0
+      ]
+     },
+     "launch_args": [
+      "D:/AI-llama-cpp/llama-wl-r10-driver/build-r10/bin/wl-driver.exe",
+      "--model",
+      "D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf",
+      "--threads",
+      "2"
+     ],
+     "ready": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "gpu_devices": [
+       {
+        "description": "13th Gen Intel(R) Core(TM) i7-13700HX",
+        "name": "CPU",
+        "reg": "CPU",
+        "type": 0
+       }
+      ],
+      "mtp": true,
+      "n_ctx": null,
+      "n_ctx_train": null,
+      "n_extra_tensors": null,
+      "n_tensors_discovered": 114
+     },
+     "status_after_infer": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "generation": 0,
+      "kv_before": null,
+      "kv_tokens": 6,
+      "mem_private_bytes": 197337088,
+      "mem_working_set_bytes": 31354880
+     },
+     "status_fresh": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "generation": 0,
+      "kv_before": null,
+      "kv_tokens": 1,
+      "mem_private_bytes": 196280320,
+      "mem_working_set_bytes": 31125504
+     }
+    },
+    "s3_cleared_kv_zero": {
+     "exit_code": 0,
+     "launch_args": [
+      "D:/AI-llama-cpp/llama-wl-r10-driver/build-r10/bin/wl-driver.exe",
+      "--model",
+      "D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf",
+      "--threads",
+      "2"
+     ],
+     "memory_clear": {
+      "clears_total": 1,
+      "ok": true,
+      "op": "memory.clear",
+      "t_clear": 0.03850001096725464
+     },
+     "ready": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "gpu_devices": [
+       {
+        "description": "13th Gen Intel(R) Core(TM) i7-13700HX",
+        "name": "CPU",
+        "reg": "CPU",
+        "type": 0
+       }
+      ],
+      "mtp": true,
+      "n_ctx": null,
+      "n_ctx_train": null,
+      "n_extra_tensors": null,
+      "n_tensors_discovered": 114
+     },
+     "status_after_clear": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "generation": 0,
+      "kv_before": null,
+      "kv_tokens": 0,
+      "mem_private_bytes": 196341760,
+      "mem_working_set_bytes": 31256576
+     },
+     "status_fresh": {
+      "build_hash": "a45804c3dc19a704ede158e9f698aa5b525c5222ad9e339b9e4a47759fd53ae0",
+      "generation": 0,
+      "kv_before": null,
+      "kv_tokens": 1,
+      "mem_private_bytes": 196341760,
+      "mem_working_set_bytes": 31227904
+     }
+    }
+   },
+   "verdict": "PASS"
+  },
+  "notes": "Contract data field for G-A1-7 is 'toy v2'; gate run on toy GGUF with the CPU driver build. Fresh-state kv_tokens==1 is the driver's own startup warmup decode (p==0, the literal WL9-22 scenario); old code (p>0)?p+1:0 reported 0, fix p>=0?p+1:0 reports 1."
+ },
+ "seeds": {
+  "infer_seed": 1337,
+  "temperature": 0.0
+ },
+ "verdict": {
+  "G-A1-7": "PASS"
+ }
+}

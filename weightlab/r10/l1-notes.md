@@ -54,3 +54,56 @@ Line numbers below refer to the base commit; they shift as edits land.
 Source edits via ONE (`D:/AI-llama-cpp/one/one.exe code replace|edit|patch --expect-sha ...`);
 on test failure `one code rollback`. Fallback to direct edits if ONE blocks >15 min (note in commit msg).
 Commit+push to fork `weightlab/r10-driver` after every verifiable stage.
+
+## API findings (2026-12-21, verified against fork source)
+
+### BufferClass classification (WL9-01)
+- `ggml_backend_buffer_get_usage(buf)` → enum; weight buffers carry `GGML_BACKEND_BUFFER_USAGE_WEIGHTS`
+  (set at `src/llama-model.cpp:297`). usage != WEIGHTS ⇒ not a weight ⇒ discovery drop (WL9-07).
+- `ggml_backend_buffer_is_host(buf)` → bool.
+- buft identity: `ggml_backend_buffer_get_type(buf)` compared against `ggml_backend_cpu_buffer_type()`.
+- Confirmed buft names: `CPU` (ggml-cpu.cpp:64), `CPU_Mapped` (mmap path, ggml-backend.cpp:3048,
+  created via `ggml_backend_cpu_buffer_from_ptr_type`), `CPU_REPACK` (extra buft, repack.cpp:5204).
+- Decision table:
+  | condition | class | write policy |
+  |---|---|---|
+  | !is_host | DEVICE | tensor_set + `llama_synchronize`, never swap `t->data` (WL9-05) |
+  | host && buft==cpu && name contains "Mapped" | HOST_MMAP | private copy via `ggml_aligned_malloc` (existing path) |
+  | host && buft==cpu (plain) | HOST_PLAIN | direct `ggml_backend_tensor_set` |
+  | host && buft!=cpu (extra, e.g. CPU_REPACK) | HOST_EXTRA | whole-tensor only; partial write → error `buffer_class_extra` |
+- Repack semantics: whole-tensor write on a repack buft triggers the repack transform; partial writes
+  assert (ggml-backend.cpp:1590-1660) ⇒ class guard MUST run before `tensor_set`.
+- `use_extra_bufts` (`include/llama.h`, llama_model_params): false under `--edit-profile cpu-safe`
+  (default) ⇒ no CPU_REPACK bufts exist ⇒ every host tensor is HOST_MMAP/HOST_PLAIN.
+
+### Discovery-v2 (WL9-07)
+- GGUF manifest (no_alloc): `gguf_init_from_file(path, {no_alloc=true})`, `gguf_get_n_tensors`,
+  `gguf_get_tensor_name/size/offset` (offset already includes data offset — gguf.cpp), `gguf_get_data_offset`.
+- Filter: keep graph-leaf tensors whose name ∈ GGUF set AND buffer usage==WEIGHTS. Graph activation
+  names (e.g. `ffn_moe_logits-0` seen during cb_eval warmup) excluded ⇒ writes to them → `unknown_tensor`.
+- caps set then equals GGUF ∩ weights (912 on real model expected; toy set checked at gate run).
+
+### kv_tokens (WL9-22)
+- `llama_memory_seq_pos_max(mem, 0)` returns -1 when `mem==NULL` (llama-context.cpp:5006).
+- Current bug: `(mem && p > 0) ? p+1 : 0` — after 1 decoded token p==0 ⇒ reports 0. Fix: `p >= 0 ? p+1 : 0`.
+- G-A1-7: decode exactly 1 token ⇒ `kv_tokens == 1`.
+
+### build_hash / caps truth (WL9-21)
+- Build scripts already pass `-DWL_DRIVER_GIT_SHA=<commit>`; CMakeLists must add
+  `target_compile_definitions(wl-driver PRIVATE WL_DRIVER_GIT_SHA="${WL_DRIVER_GIT_SHA}")`.
+- build_hash = sha256(git_sha + flags string); drop `__DATE__/__TIME__` (non-deterministic, G-R-2).
+- caps must report ACTUAL: `repack` (extra bufts in use at runtime), `moe_cache_mib` (`cparams.moe_cache_size`,
+  currently hardcoded 0), `profile` + `extra_bufts` + `fork_commit`.
+
+### Private copy + memory self-report (WL9-05/18, G-A3-5)
+- `ggml_aligned_malloc/free` (ggml-impl.h, C linkage) — HOST_MMAP only. BUG: `op_weights_apply`
+  currently ignores `ensure_private_copy` return ⇒ malloc failure writes partial data. Fix: check rc,
+  on failure return `private_copy_alloc_failed`, write nothing.
+- Budget: `--private-budget-mib`; ledger = Σ priv sizes; over budget → apply error before any write.
+- Self-report: Windows `GetProcessMemoryInfo` (psapi.h) → PrivateUsage/WorkingSetSize in engine.status;
+  Go side cross-validates with OS tool (G-A3-5, 5% tolerance).
+
+### ONE tool notes
+- `one code replace --help` → "flag: help requested"; use `one help code <sub>` for subcommand help.
+- C++ edits: `code edit --symbol` is heuristic line-scan (Go-only AST) ⇒ use `code replace`/`patch`
+  with `--expect-sha` for wl_driver.cpp. No blocking gaps found so far.

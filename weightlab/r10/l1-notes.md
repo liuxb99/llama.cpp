@@ -125,3 +125,31 @@ Commit+push to fork `weightlab/r10-driver` after every verifiable stage.
   `--private-budget-mib` ledger (G-A3-5); GetProcessMemoryInfo self-report;
   HOST_EXTRA partial-write guard → `buffer_class_extra` error (G-A1-3);
   discovery-v2 GGUF manifest filter (WL9-07); gate runs + evidence bundles.
+
+### chunk-2 (commit 65dbc2834, pushed) — LANDED
+- Landed via ONE `code replace` (16 SHA-chained transactions; C2-5 anchor mismatch
+  re-applied with corrected anchor after reading actual ensure_private_copy body):
+  - G-A1-3: `weights.read` refuses HOST_EXTRA tensors with `buffer_class_extra`;
+    guard_extent + apply_full partial-write error renamed `repack_whole_tensor_only`
+    → `buffer_class_extra`.
+  - WL9-05: `ensure_private_copy` rc checked in both apply paths →
+    `private_copy_alloc_failed` (no partial writes on malloc failure).
+  - G-A3-5: `--private-budget-mib` CLI + `private_total_mib()` ledger; over budget
+    → `private_budget_exceeded` before any write. engine.status reports
+    `mem_private_bytes`/`mem_working_set_bytes` via GetProcessMemoryInfo (psapi).
+  - WL9-07 discovery-v2: GGUF manifest filter (no_alloc gguf_init_from_file) —
+    caps/discovery keeps only tensors with name ∈ GGUF set AND usage==WEIGHTS;
+    activation names (e.g. ffn_moe_logits-0) dropped ⇒ writes → unknown_tensor.
+    Verified repack/extra buffers also carry WEIGHTS usage (llama-model.cpp:2125),
+    so HOST_EXTRA tensors survive the filter.
+  - Honesty: engine.status `moe_cache_mib` = actual (was hard-coded 0); `repack`
+    = detected from HOST_EXTRA presence (was hard-coded false).
+  - CMakeLists: inner-quote fix for WL_DRIVER_* defines (previous edit lost the
+    `\"` escapes through shell layers ⇒ bare-token macro ⇒ compile error at
+    build_hash line); psapi added to WIN32 link libs.
+- Build: CPU rebuild relaunched in background (proc_bca27bc9f996, log
+  r10-evidence-raw/l1/oda_cpu_chunk2_build.log). Prior build (chunk1b) failed on
+  the CMakeLists quoting bug only — all llama/ggml objects had compiled.
+- TODO (chunk-3): verify chunk-2 build green; run G-A1 gates on toy.gguf
+  (caps set == GGUF set, HOST_EXTRA read/write refusal, kv_tokens, activation
+  unknown_tensor); CUDA rebuild; evidence bundles per contracts schema.

@@ -40,10 +40,12 @@
 #include <string>
 
 // Internal ggml allocation API (declared in ggml/src/ggml-impl.h, implemented
-// in ggml.c). The driver links ggml directly; declared here for the R9 P6
-// per-tensor private copies of the read-only mmap'd weights.
+// in ggml.c with C linkage). The driver links ggml directly; declared here
+// for the R9 P6 per-tensor private copies of the read-only mmap'd weights.
+extern "C" {
 GGML_API void * ggml_aligned_malloc(size_t size);
 GGML_API void   ggml_aligned_free(void * ptr, size_t size);
+}
 #include <vector>
 
 using json = nlohmann::json;
@@ -545,7 +547,7 @@ bool ensure_private_copy(Driver & d, WeightInfo & wi) {
     for (auto & kv : d.disc.tensors) {
         ggml_tensor * v = kv.second.t;
         if (v && v != t && v->view_src == t)
-            v->data = t->data + v->view_offs;
+            v->data = static_cast<char *>(t->data) + v->view_offs;
     }
     return true;
 }

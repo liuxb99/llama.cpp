@@ -154,3 +154,6 @@ a.out.*
 AGENTS.local.md
 .pi/SYSTEM.md
 !/weightlab/r10/scripts/*.bat
+
+# ONE code workspace (tool scratch)
+.one-code/

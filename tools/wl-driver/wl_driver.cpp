@@ -959,7 +959,7 @@ json op_engine_status(Driver & d) {
     {
         // PROCESS_MEMORY_COUNTERS_EX: PrivateUsage (private commit) is only in the _EX form.
         PROCESS_MEMORY_COUNTERS_EX pmc;
-        if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        if (GetProcessMemoryInfo(GetCurrentProcess(), (PPROCESS_MEMORY_COUNTERS) &pmc, sizeof(pmc))) {
             j["mem_private_bytes"]     = int64_t(pmc.PrivateUsage);
             j["mem_working_set_bytes"] = int64_t(pmc.WorkingSetSize);
         }

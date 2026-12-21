@@ -673,6 +673,17 @@ bool ensure_private_copy(Driver & d, WeightInfo & wi) {
     if (wi.priv) return true;
     ggml_tensor * t = wi.t;
     if (!t || !t->data) return false;
+    // R10 L6 (fix): device buffers (e.g. CUDA/VRAM) hold t->data in device
+    // memory; the host-side memcpy below would dereference a device address
+    // and die with 0xC0000005 (repro: weights.apply on ngl=12 layer-30
+    // tensors). The VRAM buffer is already writable, and every read/write
+    // path for this tensor (base-sha read, write pass, readback, rollback,
+    // inference kernels) goes through ggml_backend_tensor_get/set, which
+    // dispatch on the owning backend — so device tensors need no host
+    // private copy at all: report success and let the backend write path
+    // update VRAM in place. Host buffers (CPU, read-only mmap) keep the
+    // original swap-to-private-heap behavior.
+    if (t->buffer && !ggml_backend_buffer_is_host(t->buffer)) return true;
     const size_t nb = ggml_nbytes(t);
     if (nb == 0) return false;
     void * p = ggml_aligned_malloc(nb);

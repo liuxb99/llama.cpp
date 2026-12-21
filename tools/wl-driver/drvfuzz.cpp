@@ -88,9 +88,7 @@ struct Sha256 {
     }
     std::string hex() {
         uint8_t tail[128];
-        size_t tn;
         uint64_t bits = len * 8;
-        tn = bufn;
         memcpy(tail, buf, bufn);
         tail[bufn++] = 0x80;
         while (bufn % 64 != 56) tail[bufn++] = 0;
@@ -148,13 +146,13 @@ static std::vector<uint8_t> build_wlx(const std::vector<json> & extents) {
         const std::string ns = e["new_sha"].get<std::string>();
         for (int i = 0; i < 32; i++) {
             auto hv = [](const std::string & s, int k) {
-                int v = 0; std::sscanf(s.substr(2*k, 2).c_str(), "%02x", &v); return uint8_t(v);
+                unsigned v = 0; std::sscanf(s.substr(2*k, 2).c_str(), "%02x", &v); return uint8_t(v);
             };
             out.push_back(hv(bs, i));
         }
         for (int i = 0; i < 32; i++) {
             auto hv = [](const std::string & s, int k) {
-                int v = 0; std::sscanf(s.substr(2*k, 2).c_str(), "%02x", &v); return uint8_t(v);
+                unsigned v = 0; std::sscanf(s.substr(2*k, 2).c_str(), "%02x", &v); return uint8_t(v);
             };
             out.push_back(hv(ns, i));
         }
@@ -515,8 +513,6 @@ int main(int argc, char ** argv) {
         if (t.writable == "none") return "false";   // readonly_buffer
         return "true";                               // full or partial (whole-tensor)
     };
-
-    const T & pick(std::vector<const T *> & v) { return *v[rng() % v.size()]; }
 
     // ---- fuzz loop ----
     while (n_ops < ops) {

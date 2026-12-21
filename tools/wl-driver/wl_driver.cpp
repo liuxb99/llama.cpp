@@ -38,6 +38,12 @@
 #include <iostream>
 #include <map>
 #include <string>
+
+// Internal ggml allocation API (declared in ggml/src/ggml-impl.h, implemented
+// in ggml.c). The driver links ggml directly; declared here for the R9 P6
+// per-tensor private copies of the read-only mmap'd weights.
+GGML_API void * ggml_aligned_malloc(size_t size);
+GGML_API void   ggml_aligned_free(void * ptr, size_t size);
 #include <vector>
 
 using json = nlohmann::json;
@@ -160,6 +166,12 @@ struct WeightInfo {
     std::string   buffer;
     std::string   writable; // full | partial | none
     std::string   reason;
+    // R9 P6: read-only mmap + per-tensor private copy. The first write to a
+    // tensor swaps ->data onto a heap copy (see ensure_private_copy);
+    // orig_data remembers the mmap pointer for the cleanup path.
+    char   * orig_data = nullptr;
+    void   * priv = nullptr;
+    size_t   priv_size = 0;
 };
 
 struct Discovery {
@@ -175,11 +187,13 @@ struct Discovery {
         const char * bn = ggml_backend_buffer_name(t->buffer);
         wi.buffer = bn ? bn : "";
         if (wi.buffer.find("CPU_Mapped") != std::string::npos) {
-            // R9 P6: llama-mmap now maps with PAGE_WRITECOPY/FILE_MAP_COPY
-            // (POSIX: MAP_PRIVATE+PROT_WRITE), so edits land in private COW
-            // pages that the inference kernel reads — writable in place.
+            // R9 P6: the mmap stays read-only (a whole-file COW mapping would
+            // charge the full ~20 GB to the Windows commit, which this host
+            // cannot pay). The first write to a tensor swaps its ->data onto a
+            // private heap copy (ensure_private_copy); the inference kernels
+            // read the same ->data, so edits reach the kernel.
             wi.writable = "full";
-            wi.reason   = "mmap write-copy buffer: COW edits reach kernel";
+            wi.reason   = "read-only mmap: first write swaps in a private copy";
         } else if (wi.buffer.find("CPU_REPACK") != std::string::npos) {
             wi.writable = "partial";
             wi.reason   = "repack buffer: whole-tensor writes only";
@@ -506,6 +520,36 @@ static std::string guard_extent(Driver & d, const WlxExtent & e, std::string & d
     return "";
 }
 
+// R9 P6: the model buffer is a read-only mmap. A whole-file COW mapping would
+// charge the full ~20 GB to the Windows commit (measured 45.8 -> 65.4 GB on
+// this host), which is unaffordable. Instead, the first write to a tensor
+// swaps ->data onto a private 64-byte-aligned heap copy.
+// ggml_backend_tensor_set/get dereference ->data, and with moe_cache_size = 0
+// the inference kernels read the same ->data (llama-graph.cpp: slots ==
+// nullptr -> ggml_mul_mat_id_ext(ctx0, w, ...)), so edits reach the kernel
+// and readback sees the copy. Views of the tensor are re-based onto the copy
+// so any graph-level views follow the source.
+bool ensure_private_copy(Driver & d, WeightInfo & wi) {
+    if (wi.priv) return true;
+    ggml_tensor * t = wi.t;
+    if (!t || !t->data) return false;
+    const size_t nb = ggml_nbytes(t);
+    if (nb == 0) return false;
+    void * p = ggml_aligned_malloc(nb);
+    if (!p) return false;
+    memcpy(p, t->data, nb);
+    wi.orig_data = static_cast<char *>(t->data);
+    wi.priv = p;
+    wi.priv_size = nb;
+    t->data = static_cast<char *>(p);
+    for (auto & kv : d.disc.tensors) {
+        ggml_tensor * v = kv.second.t;
+        if (v && v != t && v->view_src == t)
+            v->data = t->data + v->view_offs;
+    }
+    return true;
+}
+
 json op_weights_apply(Driver & d, const json & req) {
     if (!req.contains("wlx_file")) return {{"ok", false}, {"error", "missing wlx_file"}};
     std::vector<uint8_t> blob;
@@ -544,6 +588,14 @@ json op_weights_apply(Driver & d, const json & req) {
     if (!guard_detail.empty())
         return {{"ok", false}, {"error", guard_detail[0]["error"]}, {"detail", guard_detail},
                 {"rolled_back", false}, {"tainted", d.tainted}, {"generation", d.generation}};
+
+    // R9 P6: swap each edited tensor onto its private heap copy first (the
+    // mmap underneath is read-only); the base-sha read below then reads the
+    // live copy, and every later kernel sees the same ->data.
+    for (const auto & e : extents) {
+        auto itw = d.disc.tensors.find(e.name);
+        if (itw != d.disc.tensors.end()) ensure_private_copy(d, itw->second);
+    }
 
     // per-extent base sha check against live bytes
     std::vector<std::vector<uint8_t>> base_bytes(extents.size());
@@ -617,11 +669,16 @@ json op_weights_apply(Driver & d, const json & req) {
     json per = json::array();
     for (const auto & e : extents) {
         ggml_tensor * t = d.disc.tensors[e.name].t;
+        auto itw = d.disc.tensors.find(e.name);
         std::vector<uint8_t> rb(e.size);
         if (e.size) ggml_backend_tensor_get(t, rb.data(), size_t(e.mem_offset), e.size);
         per.push_back({{"tensor", e.name}, {"mem_offset", e.mem_offset}, {"size", e.size},
                        {"ok", true}, {"base_sha_ok", true},
-                       {"readback_sha", sha256_hex(rb.data(), rb.size())}});
+                       {"readback_sha", sha256_hex(rb.data(), rb.size())},
+                       // R9 P6 backing-memory evidence: the tensor now lives
+                       // in a private heap copy and kernels read this pointer.
+                       {"private_copy", itw != d.disc.tensors.end() && itw->second.priv != nullptr},
+                       {"data_ptr", t ? reinterpret_cast<uintptr_t>(t->data) : uintptr_t(0)}});
     }
     return {{"ok", true}, {"generation", d.generation}, {"version_id", d.version_id},
             {"per_extent", per}, {"outcome", "applied"},
@@ -657,6 +714,7 @@ json op_weights_apply_full(Driver & d, const json & req) {
         return {{"ok", false}, {"error", "readonly_buffer"}, {"tensor", name}};
     if (wi.writable == "partial" && blob.size() != size_t(nb))
         return {{"ok", false}, {"error", "repack_whole_tensor_only"}, {"tensor", name}};
+    ensure_private_copy(d, it->second); // R9 P6: private copy before first write
 
     double t0 = now_ms();
     if (d.ctx) llama_synchronize(d.ctx);
@@ -1201,6 +1259,10 @@ int main(int argc, char ** argv) {
     // ---- cleanup ----
     if (d.ctx_mtp) llama_free(d.ctx_mtp);
     if (d.ctx) llama_free(d.ctx);
+    // R9 P6: release the per-tensor private copies taken from the read-only mmap.
+    for (auto & kv : d.disc.tensors) {
+        if (kv.second.priv) ggml_aligned_free(kv.second.priv, kv.second.priv_size);
+    }
     if (d.model) llama_model_free(d.model);
     llama_backend_free();
     return 0;

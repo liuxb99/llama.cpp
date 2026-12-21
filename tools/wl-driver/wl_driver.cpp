@@ -837,6 +837,29 @@ json op_weights_apply_full(Driver & d, const json & req) {
         return {{"ok", false}, {"error", "readonly_buffer"}, {"tensor", name}};
     if (wi.writable == "partial" && blob.size() != size_t(nb))
         return {{"ok", false}, {"error", "buffer_class_extra"}, {"tensor", name}};
+    // R10 WL9-16: apply_full gets exact length, block alignment, base sha.
+    if (int64_t(blob.size()) != nb)
+        return {{"ok", false}, {"error", "short_length"}, {"tensor", name},
+                {"size", int64_t(blob.size())}, {"nbytes", nb},
+                {"rolled_back", false}, {"tainted", d.tainted}};
+    {
+        const struct ggml_type_traits * tt = ggml_get_type_traits(t->type);
+        if (tt && tt->is_quantized && tt->type_size > 0 &&
+            blob.size() % size_t(tt->type_size) != 0)
+            return {{"ok", false}, {"error", "misaligned_size"}, {"tensor", name},
+                    {"size", int64_t(blob.size())}, {"block_size", int64_t(tt->type_size)},
+                    {"rolled_back", false}, {"tainted", d.tainted}};
+    }
+    if (req.contains("base_sha")) {
+        std::vector<uint8_t> live(size_t(nb));
+        if (nb) ggml_backend_tensor_get(t, live.data(), 0, size_t(nb));
+        std::string live_sha = sha256_hex(live.data(), live.size());
+        std::string expect = req["base_sha"].get<std::string>();
+        if (live_sha != expect)
+            return {{"ok", false}, {"error", "base_sha_mismatch"}, {"tensor", name},
+                    {"live_sha256", live_sha}, {"expected_sha256", expect},
+                    {"rolled_back", false}, {"tainted", d.tainted}, {"generation", d.generation}};
+    }
     // R10 WL9-05: check rc — a failed allocation must not write partial data.
     if (!ensure_private_copy(d, it->second))
         return {{"ok", false}, {"error", "private_copy_alloc_failed"}, {"tensor", name},
@@ -852,6 +875,10 @@ json op_weights_apply_full(Driver & d, const json & req) {
     if (d.ctx_mtp) llama_synchronize(d.ctx_mtp);
     double t_sync = since_ms(t0);
 
+    // R10 WL9-16: transactional write — capture base bytes, write, verify
+    // readback against the written blob, roll back to base on mismatch.
+    std::vector<uint8_t> base(size_t(nb));
+    if (nb) ggml_backend_tensor_get(t, base.data(), 0, size_t(nb));
     double tw = now_ms();
     if (!blob.empty()) ggml_backend_tensor_set(t, blob.data(), 0, blob.size());
     double t_write = since_ms(tw);
@@ -859,6 +886,20 @@ json op_weights_apply_full(Driver & d, const json & req) {
     std::vector<uint8_t> rb(blob.size());
     if (!blob.empty()) ggml_backend_tensor_get(t, rb.data(), 0, blob.size());
     double t_readback = since_ms(tr);
+    if (sha256_hex(rb.data(), rb.size()) != sha256_hex(blob.data(), blob.size())) {
+        bool rollback_ok = true;
+        if (!blob.empty()) ggml_backend_tensor_set(t, base.data(), 0, base.size());
+        std::vector<uint8_t> rb2(base.size());
+        if (!base.empty()) ggml_backend_tensor_get(t, rb2.data(), 0, base.size());
+        if (sha256_hex(rb2.data(), rb2.size()) != sha256_hex(base.data(), base.size()))
+            rollback_ok = false;
+        if (!rollback_ok) d.tainted = true;
+        d.journal_event({{"event", "rollback"}, {"reason", "readback_sha_mismatch"},
+                         {"tainted", d.tainted}, {"generation", d.generation}, {"tensor", name}});
+        return {{"ok", false}, {"error", "readback_sha_mismatch"}, {"tensor", name},
+                {"rolled_back", true}, {"tainted", d.tainted}, {"generation", d.generation},
+                {"t_sync", t_sync}, {"t_write", t_write}, {"t_readback", t_readback}};
+    }
 
     d.generation++;
     d.version_id = req.value("version_id", "");
@@ -959,6 +1000,7 @@ json op_engine_status(Driver & d) {
     j["n_tensors"]    = int(d.disc.tensors.size());
     j["mtp"]          = d.disc.mtp;
     j["build_hash"]   = d.build_hash;
+    j["private_total_mib"] = private_total_mib(d); // R10 G-A3-5: private-copy ledger self-report
 #ifdef _WIN32
     // R10 G-A3-5: memory self-report (private commit + working set).
     {

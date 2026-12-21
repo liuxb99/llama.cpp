@@ -107,3 +107,21 @@ Commit+push to fork `weightlab/r10-driver` after every verifiable stage.
 - `one code replace --help` → "flag: help requested"; use `one help code <sub>` for subcommand help.
 - C++ edits: `code edit --symbol` is heuristic line-scan (Go-only AST) ⇒ use `code replace`/`patch`
   with `--expect-sha` for wl_driver.cpp. No blocking gaps found so far.
+
+## Progress log
+
+### chunk-1 (commit a70d7affb, pushed)
+- Landed via ONE `code replace` (15 SHA-chained transactions, 1 anchor mismatch on `§` fixed inline):
+  - BufferClass enum {HOST_MMAP, HOST_PLAIN, HOST_EXTRA, DEVICE} + `classify_tensor_buffer()`
+    (usage/is_host/buft-identity; CPU_Mapped buft name for mmap, base cpu buft for HOST_PLAIN).
+  - WeightInfo carries buffer_class/buft_name/weights_usage; caps emits per-tensor
+    `buffer_class`/`buft_name` + top-level `profile`/`extra_bufts`/`fork_commit`; `repack`
+    now = actual HOST_EXTRA presence; schema_version stays 1 (v2 additive).
+  - build_hash = sha256(git_sha + flags); `__DATE__/__TIME__` removed (G-R-2).
+  - kv_tokens: `p >= 0 ? p+1 : 0` (WL9-22; p==0 ⇒ 1 token now reported correctly).
+  - `--edit-profile cpu-safe|extra-whole|gpu` (default cpu-safe ⇒ use_extra_bufts=false);
+    `mparams.use_extra_bufts` plumbed; `--moe-cache-mib` ⇒ actual cparams.moe_cache_size.
+- TODO (chunk-2): ensure_private_copy rc check → `private_copy_alloc_failed` (WL9-05);
+  `--private-budget-mib` ledger (G-A3-5); GetProcessMemoryInfo self-report;
+  HOST_EXTRA partial-write guard → `buffer_class_extra` error (G-A1-3);
+  discovery-v2 GGUF manifest filter (WL9-07); gate runs + evidence bundles.

@@ -28,6 +28,7 @@ class WlSession:
         if extra_args:
             self.args += list(extra_args)
         self.log_path = Path(log_path) if log_path else None
+        self._log_f = None
         if self.log_path:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             self._log_f = open(self.log_path, "a", encoding="utf-8")

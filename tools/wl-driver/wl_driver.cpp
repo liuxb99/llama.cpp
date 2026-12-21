@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -408,7 +409,19 @@ json op_weights_caps(Driver & d) {
     return caps;
 }
 
+// lowercase hex encoding of raw bytes (evidence surface: weights.read data
+// readback lets the Go harness byte-diff regions outside a modification).
+static std::string hex_encode(const uint8_t * p, size_t n) {
+    static const char * H = "0123456789abcdef";
+    std::string s;
+    s.reserve(n * 2);
+    for (size_t i = 0; i < n; i++) { s.push_back(H[p[i] >> 4]); s.push_back(H[p[i] & 15]); }
+    return s;
+}
+
 json op_weights_read(Driver & d, const json & req) {
+    const bool returnData = req.contains("return_data") && req["return_data"].is_boolean()
+                                && req["return_data"].get<bool>();
     std::vector<json> extents;
     if (req.contains("extents_file")) {
         std::vector<uint8_t> b;
@@ -450,8 +463,10 @@ json op_weights_read(Driver & d, const json & req) {
                     {"mem_offset", mem_off}, {"size", size}, {"nbytes", nb}};
         std::vector<uint8_t> buf(static_cast<size_t>(size)); // zeroed elems; static_cast avoids most-vexing-parse
         if (size) ggml_backend_tensor_get(t, buf.data(), size_t(mem_off), size_t(size));
-        per.push_back({{"tensor", name}, {"mem_offset", mem_off}, {"size", size},
-                       {"sha256", sha256_hex(buf.data(), buf.size())}});
+        json entry = {{"tensor", name}, {"mem_offset", mem_off}, {"size", size},
+                      {"sha256", sha256_hex(buf.data(), buf.size())}};
+        if (returnData) entry["data_hex"] = hex_encode(buf.data(), buf.size());
+        per.push_back(entry);
     }
     return {{"ok", true}, {"per_extent", per}};
 }
@@ -812,6 +827,13 @@ json op_engine_infer(Driver & d, const json & req) {
     uint32_t seed = 1337;
     if (req.contains("seed") && req["seed"].is_number())
         seed = uint32_t(req["seed"].get<int64_t>());
+    // evidence surface (P5 req.6): optional per-step top-k logits so Go-side
+    // tests can measure FINITE logit deltas after a weight edit (a hash
+    // fingerprint alone cannot prove the kernel actually consumed new bytes).
+    int topk = 0;
+    if (req.contains("topk") && req["topk"].is_number())
+        topk = req["topk"].get<int>();
+    if (topk < 0) topk = 0;
 
     if (d.tainted)
         return {{"ok", false}, {"error", "tainted"}, {"tainted", true}, {"generation", d.generation}};
@@ -866,7 +888,10 @@ json op_engine_infer(Driver & d, const json & req) {
     // logits row and llama_get_logits_ith returns null ("logits_unavailable").
     llama_batch_ext * bext = llama_batch_ext_init(d.ctx);
     if (!bext) return {{"ok", false}, {"error", "batch_ext_init_failed"}};
-    llama_pos n_past = reset ? 0 : kv_before; // positions continue from the KV high-water mark
+    // seq_pos_max returns the LAST stored position (X); a continuation batch
+    // must start at Y >= X+1 (M-RoPE requires X < Y, plain RoPE Y == X+1).
+    // Empty memory -> seq_pos_max == -1 -> start at 0.
+    llama_pos n_past = reset ? 0 : (kv_before >= 0 ? kv_before + 1 : 0);
 
     // chunked prefill (chunk size matches ctx n_batch=64)
     const int32_t chunk = 64;
@@ -887,6 +912,9 @@ json op_engine_infer(Driver & d, const json & req) {
             ok = false; err = "batch_set_logits_failed"; break;
         }
         double tw = now_ms();
+        // DECODE is correct for this decoder-only model even for multi-token
+        // prompt batches (completion.cpp/common_prompt_batch_decode does the
+        // same; ENCODE is only for models with a real encoder).
         if (llama_process(d.ctx, LLAMA_PROCESS_TYPE_DECODE, bext) != 0) { ok = false; err = "decode_failed_prefill"; break; }
         t_prefill += since_ms(tw);
         n_past += n;
@@ -901,6 +929,32 @@ json op_engine_infer(Driver & d, const json & req) {
             if (!logits) { ok = false; err = "logits_unavailable"; break; }
             const std::string lsha =
                 sha256_hex(reinterpret_cast<const uint8_t*>(logits), size_t(n_vocab) * sizeof(float));
+            // DEBUG (P2 diagnosis): head of the raw row + argmax, to tell a
+            // real constant row from an unfilled one.
+            json lhead = json::array();
+            int32_t amax = 0; float vmax = logits[0];
+            // finite-value census (P5 req.1/6): NaN/Inf counts + absmax prove
+            // whether a weight edit produced a usable finite logit row.
+            int64_t nFinite = 0, nNan = 0, nInf = 0;
+            float absMax = 0.0f;
+            for (int32_t v = 0; v < n_vocab; v++) {
+                const float x = logits[v];
+                if (std::isnan(x))      { nNan++; }
+                else if (std::isinf(x)) { nInf++; }
+                else { nFinite++; const float ax = std::fabs(x); if (ax > absMax) absMax = ax; }
+                if (logits[v] > vmax) { vmax = logits[v]; amax = v; }
+                if (v < 8) lhead.push_back(logits[v]);
+            }
+            json ltopk = json::array();
+            if (topk > 0) {
+                const int k = std::min<int>(topk, n_vocab);
+                std::vector<int32_t> idx(static_cast<size_t>(n_vocab));
+                for (int32_t v = 0; v < n_vocab; v++) idx[size_t(v)] = v;
+                std::partial_sort(idx.begin(), idx.begin() + k, idx.end(),
+                    [&](int32_t a, int32_t b) { return logits[a] > logits[b]; });
+                for (int j = 0; j < k; j++)
+                    ltopk.push_back({{"i", int(idx[size_t(j)])}, {"v", logits[idx[size_t(j)]]}});
+            }
             for (int32_t v = 0; v < n_vocab; v++) cand[size_t(v)].logit = logits[v];
             cur.selected = 0; cur.sorted = false;
             llama_sampler_apply(chain, &cur);
@@ -917,7 +971,11 @@ json op_engine_infer(Driver & d, const json & req) {
             gen_tokens.push_back(int32_t(tok));
             pieces.push_back(piece);
             steps.push_back({{"step", i}, {"token", int(tok)}, {"piece", piece},
-                             {"logits_sha256", lsha}, {"top_logit", logits[int(cur.selected)]}});
+                             {"logits_sha256", lsha}, {"top_logit", logits[int(cur.selected)]},
+                             {"logits_head", lhead}, {"argmax", int(amax)},
+                             {"logits_topk", ltopk},
+                             {"logits_finite", nFinite}, {"logits_nan", nNan},
+                             {"logits_inf", nInf}, {"logits_absmax", absMax}});
             fingerprint_acc += lsha;
 
             llama_batch_ext_clear(bext);
@@ -959,6 +1017,7 @@ json op_engine_infer(Driver & d, const json & req) {
     }
     resp["ok"]            = true;
     resp["n_prompt_tokens"] = n_prompt;
+    resp["prompt_tokens"] = std::vector<llama_token>(ptoks.begin(), ptoks.begin() + n_prompt);
     resp["n_generated"]   = int(gen_tokens.size());
     resp["tokens"]        = gen_tokens;
     resp["pieces"]        = pieces;

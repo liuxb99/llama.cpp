@@ -5,12 +5,15 @@ target_link_libraries(wl-driver PRIVATE llama nlohmann)
 # R10 WL9-21: deterministic build identity. Build scripts pass
 # -DWL_DRIVER_GIT_SHA=<commit>; CMake records the toolchain/option flags.
 if (DEFINED WL_DRIVER_GIT_SHA AND NOT WL_DRIVER_GIT_SHA STREQUAL "")
-    target_compile_definitions(wl-driver PRIVATE WL_DRIVER_GIT_SHA="${WL_DRIVER_GIT_SHA}")
+    set(WL_DRIVER_SHA "${WL_DRIVER_GIT_SHA}")
 else()
-    target_compile_definitions(wl-driver PRIVATE WL_DRIVER_GIT_SHA="unknown")
+    set(WL_DRIVER_SHA "unknown")
 endif()
+# Quote the whole definition + escape inner quotes: an unquoted argument
+# with ';' inside splits into separate -D flags (CMake list semantics).
 target_compile_definitions(wl-driver PRIVATE
-    WL_DRIVER_BUILD_FLAGS="build=${CMAKE_BUILD_TYPE};cxx=${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION};cuda=${GGML_CUDA};repack=${GGML_CPU_REPACK}")
+    "WL_DRIVER_GIT_SHA="${WL_DRIVER_SHA}""
+    "WL_DRIVER_BUILD_FLAGS="build=${CMAKE_BUILD_TYPE},cxx=${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION},cuda=${GGML_CUDA},repack=${GGML_CPU_REPACK}"")
 if (WIN32)
     target_link_libraries(wl-driver PRIVATE ws2_32 bcrypt)
 endif()

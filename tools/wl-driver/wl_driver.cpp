@@ -235,6 +235,35 @@ static BufferClassInfo classify_tensor_buffer(ggml_tensor * t) {
 
 // ------------------------------------------------------------- discovery ----
 
+// Enumerate every shard of a split GGUF model: a path ending in
+// -IIIII-of-TTTTT.gguf expands to all TTTTT shards; any other path expands
+// to itself. Used by the discovery-v2 manifest filter and the caps
+// completeness report so tensors that live only in later shards (e.g. the
+// single-tensor per_layer_token_embd.weight shard) are not missed.
+static std::vector<std::string> shard_paths_of(const std::string & p) {
+    std::vector<std::string> out;
+    const size_t dot = p.rfind(".gguf");
+    auto dig = [&p](size_t a, size_t b) {
+        for (size_t i = a; i < b; i++) if (p[i] < '0' || p[i] > '9') return false;
+        return true;
+    };
+    bool split = dot != std::string::npos && dot >= 15 &&
+                 p.compare(dot - 15, 1, "-") == 0 && dig(dot - 14, dot - 9) &&
+                 p.compare(dot - 9, 4, "-of-") == 0 && dig(dot - 5, dot);
+    if (split) {
+        const int total = std::stoi(p.substr(dot - 5, 5));
+        const std::string prefix = p.substr(0, dot - 15);
+        for (int k = 1; k <= total; k++) {
+            char idx[24];
+            snprintf(idx, sizeof idx, "-%05d-of-%05d.gguf", k, total);
+            out.push_back(prefix + idx);
+        }
+    } else {
+        out.push_back(p);
+    }
+    return out;
+}
+
 struct WeightInfo {
     ggml_tensor * t = nullptr;
     std::string   buffer;
@@ -511,32 +540,9 @@ json op_weights_caps(Driver & d) {
             }
             gguf_free(g);
         };
-        // enumerate every shard of a split model: path ends with -IIIII-of-TTTTT.gguf
-        std::vector<std::string> shard_paths;
-        {
-            const std::string & p = d.model_path;
-            const size_t dot = p.rfind(".gguf");
-            auto dig = [&p](size_t a, size_t b) {
-                for (size_t i = a; i < b; i++) if (p[i] < '0' || p[i] > '9') return false;
-                return true;
-            };
-            bool split = dot != std::string::npos && dot >= 15 &&
-                         p.compare(dot - 15, 1, "-") == 0 && dig(dot - 14, dot - 9) &&
-                         p.compare(dot - 9, 4, "-of-") == 0 && dig(dot - 5, dot);
-            if (split) {
-                const int total = std::stoi(p.substr(dot - 5, 5));
-                const std::string prefix = p.substr(0, dot - 15);
-                for (int k = 1; k <= total; k++) {
-                    char idx[24];
-                    snprintf(idx, sizeof idx, "-%05d-of-%05d.gguf", k, total);
-                    shard_paths.push_back(prefix + idx);
-                }
-            } else {
-                shard_paths.push_back(p);
-            }
-        }
+        // enumerate every shard of a split model
         std::set<std::string> emitted;
-        for (const auto & sp : shard_paths) add_manifest(sp, emitted);
+        for (const auto & sp : shard_paths_of(d.model_path)) add_manifest(sp, emitted);
     }
     json caps;
     caps["schema_version"] = 1; // protocol v2 is additive; R9 readers unaffected
@@ -1447,8 +1453,9 @@ int main(int argc, char ** argv) {
         gguf_init_params gip;
         gip.no_alloc = true;
         gip.ctx = nullptr;
-        gguf_context * g = gguf_init_from_file(d.model_path.c_str(), gip);
-        if (g) {
+        for (const auto & sp : shard_paths_of(d.model_path)) {
+            gguf_context * g = gguf_init_from_file(sp.c_str(), gip);
+            if (!g) continue;
             const int64_t n = gguf_get_n_tensors(g);
             for (int64_t i = 0; i < n; i++) {
                 const char * tn = gguf_get_tensor_name(g, i);

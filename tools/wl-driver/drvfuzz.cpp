@@ -354,10 +354,10 @@ int main(int argc, char ** argv) {
     // ---- build driver command line ----
     std::vector<std::string> dargs;
     dargs.push_back("--model"); dargs.push_back(model);
-    dargs.push_back("--profile"); dargs.push_back(profile);
+    dargs.push_back("--edit-profile"); dargs.push_back(profile); // R10: driver parses --edit-profile (canonical per WL9-01 remediation)
     if (use_mmap) dargs.push_back("--mmap");
     if (gpu_layers >= 0) { dargs.push_back("--gpu-layers"); dargs.push_back(std::to_string(gpu_layers)); }
-    if (!dump.empty()) { dargs.push_back("--discovery-dump"); dargs.push_back(dump); }
+    // R10: the dump file is consumed locally above (dump_sha lookup); the driver\n    // has no --discovery-dump flag (it would exit 2 on unknown arg before ready).
 
     DriverProc proc;
     if (!proc.start(driver, dargs, stderr_log)) {

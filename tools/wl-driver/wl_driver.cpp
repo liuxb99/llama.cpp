@@ -175,8 +175,11 @@ struct Discovery {
         const char * bn = ggml_backend_buffer_name(t->buffer);
         wi.buffer = bn ? bn : "";
         if (wi.buffer.find("CPU_Mapped") != std::string::npos) {
-            wi.writable = "none";
-            wi.reason   = "mmap read-only buffer";
+            // R9 P6: llama-mmap now maps with PAGE_WRITECOPY/FILE_MAP_COPY
+            // (POSIX: MAP_PRIVATE+PROT_WRITE), so edits land in private COW
+            // pages that the inference kernel reads — writable in place.
+            wi.writable = "full";
+            wi.reason   = "mmap write-copy buffer: COW edits reach kernel";
         } else if (wi.buffer.find("CPU_REPACK") != std::string::npos) {
             wi.writable = "partial";
             wi.reason   = "repack buffer: whole-tensor writes only";

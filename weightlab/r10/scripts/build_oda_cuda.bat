@@ -3,6 +3,13 @@ rem R10 L1 — ODA CUDA build (MSVC host via vcvars64 + Ninja + CUDA 13.3).
 rem CUDA needs an MSVC host; R9's CUDA tree used VS 18 2026 generator — this one
 rem uses Ninja under vcvars64 per orchestrator instruction. build identity = git sha + flags.
 setlocal
+rem Sanitize env inherited from git-bash: MSYS2 INCLUDE/LIB pollute MSVC
+rem (ucrt64 winnt.h -> C1189 "No supported target architecture"), and bare
+rem `git`/`cmake` must resolve for the build-identity sha and configure.
+set INCLUDE=
+set LIB=
+set CPATH=
+set PATH=C:\Program Files\Git\cmd;C:\Program Files\CMake\bin;C:\Windows\system32;C:\Windows
 set REPO=D:\AI-llama-cpp\llama-wl-r10-driver
 set BUILD=%REPO%\build-r10-cuda
 set RAW=D:\AI-llama-cpp\r10-evidence-raw\l1

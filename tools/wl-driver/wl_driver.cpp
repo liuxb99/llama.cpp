@@ -480,19 +480,23 @@ json op_weights_caps(Driver & d) {
         tensors.push_back(j);
     }
     // completeness vs the GGUF manifest: every file tensor appears in caps,
-    // even when cb_eval warmup never exercised it (e.g. indexer tensors).
+    // even when cb_eval warmup never exercised it (e.g. indexer tensors, or
+    // tensors that live only in later shards, e.g. the single-tensor
+    // per_layer_token_embd.weight shard of a split model).
     {
-        gguf_init_params gip;
-        gip.no_alloc = true;
-        gip.ctx = nullptr;
-        gguf_context * g = gguf_init_from_file(d.model_path.c_str(), gip);
-        if (g) {
+        auto add_manifest = [&](const std::string & path, std::set<std::string> & emitted) {
+            gguf_init_params gip;
+            gip.no_alloc = true;
+            gip.ctx = nullptr;
+            gguf_context * g = gguf_init_from_file(path.c_str(), gip);
+            if (!g) return;
             const int64_t n = gguf_get_n_tensors(g);
             for (int64_t i = 0; i < n; i++) {
                 const char * tn = gguf_get_tensor_name(g, i);
                 if (!tn) continue;
                 std::string name(tn);
                 if (d.disc.tensors.count(name)) continue;
+                if (!emitted.insert(name).second) continue;
                 const int64_t * ne4 = gguf_get_tensor_ne(g, i);
                 json ne = json::array();
                 for (int k = 0; k < GGML_MAX_DIMS; k++) ne.push_back(ne4[k]);
@@ -506,7 +510,33 @@ json op_weights_caps(Driver & d) {
                                    {"ne", ne}});
             }
             gguf_free(g);
+        };
+        // enumerate every shard of a split model: path ends with -IIIII-of-TTTTT.gguf
+        std::vector<std::string> shard_paths;
+        {
+            const std::string & p = d.model_path;
+            const size_t dot = p.rfind(".gguf");
+            auto dig = [&p](size_t a, size_t b) {
+                for (size_t i = a; i < b; i++) if (p[i] < '0' || p[i] > '9') return false;
+                return true;
+            };
+            bool split = dot != std::string::npos && dot >= 15 &&
+                         p.compare(dot - 15, 1, "-") == 0 && dig(dot - 14, dot - 9) &&
+                         p.compare(dot - 9, 4, "-of-") == 0 && dig(dot - 5, dot);
+            if (split) {
+                const int total = std::stoi(p.substr(dot - 5, 5));
+                const std::string prefix = p.substr(0, dot - 15);
+                for (int k = 1; k <= total; k++) {
+                    char idx[24];
+                    snprintf(idx, sizeof idx, "-%05d-of-%05d.gguf", k, total);
+                    shard_paths.push_back(prefix + idx);
+                }
+            } else {
+                shard_paths.push_back(p);
+            }
         }
+        std::set<std::string> emitted;
+        for (const auto & sp : shard_paths) add_manifest(sp, emitted);
     }
     json caps;
     caps["schema_version"] = 1; // protocol v2 is additive; R9 readers unaffected

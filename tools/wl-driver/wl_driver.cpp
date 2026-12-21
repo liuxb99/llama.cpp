@@ -50,6 +50,15 @@ GGML_API void   ggml_aligned_free(void * ptr, size_t size);
 
 using json = nlohmann::json;
 
+// R10 WL9-21: deterministic build identity (embedded by CMakeLists from the
+// build script's -DWL_DRIVER_GIT_SHA and the toolchain/option flags).
+#ifndef WL_DRIVER_GIT_SHA
+#define WL_DRIVER_GIT_SHA "unknown"
+#endif
+#ifndef WL_DRIVER_BUILD_FLAGS
+#define WL_DRIVER_BUILD_FLAGS "flags=none"
+#endif
+
 // ---------------------------------------------------------------- sha256 ----
 namespace {
 
@@ -161,6 +170,55 @@ double now_ms() {
 
 double since_ms(double t0) { return now_ms() - t0; }
 
+// ------------------------------------------------------- buffer classes ----
+
+// R10 WL9-01: BufferClass replaces the R9 string-name classification.
+// Classification is API-driven (ggml_backend_buffer_get_usage /
+// ggml_backend_buffer_is_host / buft identity) - see l1-notes.md findings.
+enum class BufferClass {
+    HOST_MMAP,   // host buffer backed by a file mapping (read-only mmap region)
+    HOST_PLAIN,  // host CPU buffer allocated by the loader (writable in place)
+    HOST_EXTRA,  // host buffer of a non-base CPU buft (e.g. CPU_REPACK):
+                 // whole-tensor writes only; partial write -> buffer_class_extra
+    DEVICE,      // device buffer (offloaded layers): tensor_set + sync
+};
+
+struct BufferClassInfo {
+    BufferClass cls = BufferClass::DEVICE;
+    std::string buft_name;
+    bool weights_usage = false; // buffer usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS
+};
+
+static const char * buffer_class_name(BufferClass c) {
+    switch (c) {
+        case BufferClass::HOST_MMAP:  return "HOST_MMAP";
+        case BufferClass::HOST_PLAIN: return "HOST_PLAIN";
+        case BufferClass::HOST_EXTRA: return "HOST_EXTRA";
+        case BufferClass::DEVICE:     return "DEVICE";
+    }
+    return "DEVICE";
+}
+
+// Classify a tensor's buffer per the R10 spec (01 S4): usage/host/buft
+// identity. CPU_Mapped is the buft name of ggml_backend_cpu_buffer_from_ptr
+// (mmap path, ggml-backend.cpp); the base CPU buft is
+// ggml_backend_cpu_buffer_type(); any other host buft (e.g. CPU_REPACK) is
+// HOST_EXTRA.
+static BufferClassInfo classify_tensor_buffer(ggml_tensor * t) {
+    BufferClassInfo bi;
+    ggml_backend_buffer_t buf = t->buffer;
+    if (!buf) return bi;
+    bi.weights_usage = (ggml_backend_buffer_get_usage(buf) == GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(buf);
+    const char * bn = buft ? ggml_backend_buft_name(buft) : nullptr;
+    bi.buft_name = bn ? bn : "";
+    if (!ggml_backend_buffer_is_host(buf)) { bi.cls = BufferClass::DEVICE; return bi; }
+    if (buft == ggml_backend_cpu_buffer_type()) { bi.cls = BufferClass::HOST_PLAIN; return bi; }
+    if (bi.buft_name == "CPU_Mapped") { bi.cls = BufferClass::HOST_MMAP; return bi; }
+    bi.cls = BufferClass::HOST_EXTRA;
+    return bi;
+}
+
 // ------------------------------------------------------------- discovery ----
 
 struct WeightInfo {
@@ -168,6 +226,9 @@ struct WeightInfo {
     std::string   buffer;
     std::string   writable; // full | partial | none
     std::string   reason;
+    std::string   buffer_class;  // R10 WL9-01: HOST_MMAP | HOST_PLAIN | HOST_EXTRA | DEVICE
+    std::string   buft_name;     // R10 WL9-01: buffer type name (CPU / CPU_Mapped / CPU_REPACK / ...)
+    bool          weights_usage = false; // buffer usage == WEIGHTS (WL9-07 discovery filter)
     // R9 P6: read-only mmap + per-tensor private copy. The first write to a
     // tensor swaps ->data onto a heap copy (see ensure_private_copy);
     // orig_data remembers the mmap pointer for the cleanup path.
@@ -188,25 +249,34 @@ struct Discovery {
         wi.t = t;
         const char * bn = ggml_backend_buffer_name(t->buffer);
         wi.buffer = bn ? bn : "";
-        if (wi.buffer.find("CPU_Mapped") != std::string::npos) {
-            // R9 P6: the mmap stays read-only (a whole-file COW mapping would
-            // charge the full ~20 GB to the Windows commit, which this host
-            // cannot pay). The first write to a tensor swaps its ->data onto a
-            // private heap copy (ensure_private_copy); the inference kernels
-            // read the same ->data, so edits reach the kernel.
-            wi.writable = "full";
-            wi.reason   = "read-only mmap: first write swaps in a private copy";
-        } else if (wi.buffer.find("CPU_REPACK") != std::string::npos) {
-            wi.writable = "partial";
-            wi.reason   = "repack buffer: whole-tensor writes only";
-        } else if (wi.buffer.find("CUDA") != std::string::npos ||
-                   wi.buffer.find("Vulkan") != std::string::npos ||
-                   wi.buffer.find("Metal") != std::string::npos) {
-            wi.writable = "full";
-            wi.reason   = "device buffer: writes require sync";
-        } else {
-            wi.writable = "full";
-            wi.reason   = "cpu buffer";
+        // R10 WL9-01: API-driven BufferClass classification (replaces the R9
+        // string-name matching; see classify_tensor_buffer + l1-notes.md).
+        const BufferClassInfo bi = classify_tensor_buffer(t);
+        wi.buffer_class  = buffer_class_name(bi.cls);
+        wi.buft_name     = bi.buft_name;
+        wi.weights_usage = bi.weights_usage;
+        switch (bi.cls) {
+            case BufferClass::HOST_MMAP:
+                // R9 P6: the mmap stays read-only (a whole-file COW mapping would
+                // charge the full ~20 GB to the Windows commit, which this host
+                // cannot pay). The first write to a tensor swaps its ->data onto a
+                // private heap copy (ensure_private_copy); the inference kernels
+                // read the same ->data, so edits reach the kernel.
+                wi.writable = "full";
+                wi.reason   = "read-only mmap: first write swaps in a private copy";
+                break;
+            case BufferClass::HOST_PLAIN:
+                wi.writable = "full";
+                wi.reason   = "host cpu buffer: writable in place";
+                break;
+            case BufferClass::HOST_EXTRA:
+                wi.writable = "partial";
+                wi.reason   = "extra host buft: whole-tensor writes only";
+                break;
+            case BufferClass::DEVICE:
+                wi.writable = "full";
+                wi.reason   = "device buffer: writes require sync";
+                break;
         }
         tensors.emplace(t->name, wi);
     }
@@ -260,6 +330,9 @@ struct Driver {
     std::map<HookKey, std::pair<double,bool>> hooks; // bias, disabled
     std::map<std::string, json> loras;               // id -> record
     std::string build_hash;
+    std::string edit_profile = "cpu-safe"; // R10 WL9-01: cpu-safe | extra-whole | gpu
+    bool        extra_bufts = false;       // R10 WL9-01: use_extra_bufts passed to the loader
+    int64_t     moe_cache_mib = 0;         // R10 WL9-21: actual MoE cache size (MiB)
     std::string journal_path;
     std::ofstream journal;
 
@@ -385,6 +458,8 @@ json op_weights_caps(Driver & d) {
         j["dtype"]    = ggml_type_name(wi.t->type);
         j["writable"] = wi.writable;
         j["reason"]   = wi.reason;
+        j["buffer_class"] = wi.buffer_class; // R10 protocol v2
+        j["buft_name"]    = wi.buft_name;    // R10 protocol v2
         j["ne"]       = tensor_dims(wi.t);
         tensors.push_back(j);
     }
@@ -418,11 +493,18 @@ json op_weights_caps(Driver & d) {
         }
     }
     json caps;
-    caps["schema_version"] = 1;
+    caps["schema_version"] = 1; // protocol v2 is additive; R9 readers unaffected
     caps["build_hash"]     = d.build_hash;
     caps["load_mode"]      = d.load_mode_str;
-    caps["repack"]         = false;
-    caps["moe_cache_mib"]  = 0;
+    // R10 WL9-21: report ACTUAL runtime state, not hard-coded constants.
+    bool repack_in_use = false;
+    for (const auto & kv : d.disc.tensors)
+        if (kv.second.buffer_class == "HOST_EXTRA") { repack_in_use = true; break; }
+    caps["repack"]         = repack_in_use;
+    caps["moe_cache_mib"]  = d.moe_cache_mib;
+    caps["profile"]        = d.edit_profile;     // R10 WL9-01
+    caps["extra_bufts"]    = d.extra_bufts;      // R10 WL9-01
+    caps["fork_commit"]    = WL_DRIVER_GIT_SHA;  // R10 WL9-21
     caps["discovery"]      = "cb_eval_scan";
     caps["tensors"]        = tensors;
     return caps;
@@ -837,8 +919,11 @@ json op_engine_status(Driver & d) {
     j["cuda_buffers"] = cuda_buffers;
     if (d.ctx) {
         llama_memory_t mem = llama_get_memory(d.ctx);
-        llama_pos p = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
-        j["kv_tokens"] = (mem && p > 0) ? int64_t(p + 1) : int64_t(0);
+        // R10 WL9-22: seq_pos_max returns the LAST stored position; after
+        // exactly 1 decoded token p == 0, so the token count is p + 1 for any
+        // p >= 0. (llama_memory_seq_pos_max returns -1 for NULL memory.)
+        const llama_pos p = mem ? llama_memory_seq_pos_max(mem, 0) : -1;
+        j["kv_tokens"] = (p >= 0) ? int64_t(p + 1) : int64_t(0);
     } else {
         j["kv_tokens"] = int64_t(0);
     }
@@ -1105,6 +1190,8 @@ int main(int argc, char ** argv) {
     bool use_mmap = false;
     bool want_mtp = true;
     int gpu_layers = 0;        // R9 Agent C / P6: partial offload depth
+    std::string edit_profile = "cpu-safe"; // R10 WL9-01: cpu-safe | extra-whole | gpu
+    int64_t moe_cache_mib = 0;             // R10 WL9-21: actual MoE cache size (MiB)
     std::string journal_path;
 
     for (int i = 1; i < argc; i++) {
@@ -1120,6 +1207,8 @@ int main(int argc, char ** argv) {
         else if (a == "--mmap") use_mmap = true;
         else if (a == "--mtp") want_mtp = (next("--mtp") != "0");
         else if (a == "--gpu-layers") gpu_layers = std::stoi(next("--gpu-layers"));
+        else if (a == "--edit-profile") edit_profile = next("--edit-profile");
+        else if (a == "--moe-cache-mib") moe_cache_mib = std::stoll(next("--moe-cache-mib"));
         else if (a == "--journal") journal_path = next("--journal");
         else { fprintf(stderr, "wl-driver: unknown arg %s\n", a.c_str()); return 2; }
     }
@@ -1134,7 +1223,18 @@ int main(int argc, char ** argv) {
     d.model_path = model_path;
     d.use_mmap = use_mmap;
     d.gpu_layers = gpu_layers;
-    d.build_hash = sha256_hex(std::string("wl-driver b13115 r9b e08 |") + __DATE__ + " " + __TIME__);
+    // R10 WL9-01: edit profiles. cpu-safe (default) => use_extra_bufts=false
+    // => no CPU_REPACK bufts exist => every host tensor is HOST_MMAP/HOST_PLAIN.
+    if (edit_profile != "cpu-safe" && edit_profile != "extra-whole" && edit_profile != "gpu") {
+        fprintf(stderr, "wl-driver: --edit-profile must be cpu-safe|extra-whole|gpu\n");
+        return 2;
+    }
+    d.edit_profile  = edit_profile;
+    d.extra_bufts   = (edit_profile != "cpu-safe");
+    d.moe_cache_mib = moe_cache_mib;
+    // R10 WL9-21: deterministic build identity = fork git sha + build flags
+    // (no __DATE__/__TIME__ - G-R-2 requires reproducibility across builds).
+    d.build_hash = sha256_hex(std::string("wl-driver r10 |") + WL_DRIVER_GIT_SHA + " | " + WL_DRIVER_BUILD_FLAGS);
     if (!journal_path.empty()) { d.journal_path = journal_path; d.journal.open(journal_path, std::ios::app); }
 
     llama_backend_init();
@@ -1142,6 +1242,7 @@ int main(int argc, char ** argv) {
     // ---- model load (CPU edit profile; --gpu-layers enables partial offload) ----
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = gpu_layers;
+    mparams.use_extra_bufts = d.extra_bufts; // R10 WL9-01: cpu-safe => no repack bufts
     mparams.load_mode = use_mmap ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
     mparams.check_tensors = false;
     mparams.load_mtp = want_mtp;
@@ -1167,7 +1268,9 @@ int main(int argc, char ** argv) {
         cparams.n_ctx = ctx_size > 0 ? uint32_t(ctx_size) : 0; // 0 = from model
         cparams.n_batch = 64;
         cparams.n_threads = threads;
-        cparams.moe_cache_size = 0;                 // guard: MoE cache off (R9-05 §3)
+        // R10 WL9-21: --moe-cache-mib makes the MoE cache size explicit; caps
+        // reports the ACTUAL value (R9-05 §3 default: 0 = off, unit: bytes).
+        cparams.moe_cache_size = size_t(d.moe_cache_mib) * size_t(1024) * size_t(1024);
         cparams.ctx_type = ctype;
         cparams.cb_eval = cb_eval_scan;
         cparams.cb_eval_user_data = disc;

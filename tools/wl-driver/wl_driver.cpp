@@ -887,7 +887,7 @@ json op_weights_apply_full(Driver & d, const json & req) {
                     {"rolled_back", false}, {"tainted", d.tainted}};
     }
     if (req.contains("base_sha")) {
-        std::vector<uint8_t> live{size_t(nb)};
+        std::vector<uint8_t> live(static_cast<size_t>(nb));
         if (nb) ggml_backend_tensor_get(t, live.data(), 0, size_t(nb));
         std::string live_sha = sha256_hex(live.data(), live.size());
         std::string expect = req["base_sha"].get<std::string>();
@@ -913,7 +913,7 @@ json op_weights_apply_full(Driver & d, const json & req) {
 
     // R10 WL9-16: transactional write — capture base bytes, write, verify
     // readback against the written blob, roll back to base on mismatch.
-    std::vector<uint8_t> base{size_t(nb)};
+    std::vector<uint8_t> base(static_cast<size_t>(nb));
     if (nb) ggml_backend_tensor_get(t, base.data(), 0, size_t(nb));
     double tw = now_ms();
     if (!blob.empty()) ggml_backend_tensor_set(t, blob.data(), 0, blob.size());

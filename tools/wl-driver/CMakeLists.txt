@@ -2,6 +2,11 @@
 add_executable(wl-driver wl_driver.cpp)
 target_compile_features(wl-driver PRIVATE cxx_std_17)
 target_link_libraries(wl-driver PRIVATE llama nlohmann)
+
+# R10 G-A1-1: JSONL op fuzzer for wl-driver (host-only; nlohmann json only).
+add_executable(drvfuzz drvfuzz.cpp)
+target_compile_features(drvfuzz PRIVATE cxx_std_17)
+target_link_libraries(drvfuzz PRIVATE nlohmann)
 # R10 WL9-21: deterministic build identity. Build scripts pass
 # -DWL_DRIVER_GIT_SHA=<commit>; CMake records the toolchain/option flags.
 if (DEFINED WL_DRIVER_GIT_SHA AND NOT WL_DRIVER_GIT_SHA STREQUAL "")

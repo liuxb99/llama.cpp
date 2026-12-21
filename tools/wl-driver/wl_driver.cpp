@@ -221,6 +221,11 @@ static BufferClassInfo classify_tensor_buffer(ggml_tensor * t) {
     ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(buf);
     const char * bn = buft ? ggml_backend_buft_name(buft) : nullptr;
     bi.buft_name = bn ? bn : "";
+    // R10 G-A1-2: the CPU_REPACK buft ships .is_host = nullptr upstream, so the
+    // generic host gate would misfile repacked weights as DEVICE even though
+    // the payload is host RAM. Classify by buft identity first (spec 01 S4:
+    // any host buft that is not CPU / CPU_Mapped is HOST_EXTRA).
+    if (bi.buft_name == "CPU_REPACK") { bi.cls = BufferClass::HOST_EXTRA; return bi; }
     if (!ggml_backend_buffer_is_host(buf)) { bi.cls = BufferClass::DEVICE; return bi; }
     if (buft == ggml_backend_cpu_buffer_type()) { bi.cls = BufferClass::HOST_PLAIN; return bi; }
     if (bi.buft_name == "CPU_Mapped") { bi.cls = BufferClass::HOST_MMAP; return bi; }

@@ -12,8 +12,8 @@ endif()
 # Quote the whole definition + escape inner quotes: an unquoted argument
 # with ';' inside splits into separate -D flags (CMake list semantics).
 target_compile_definitions(wl-driver PRIVATE
-    "WL_DRIVER_GIT_SHA="${WL_DRIVER_SHA}""
-    "WL_DRIVER_BUILD_FLAGS="build=${CMAKE_BUILD_TYPE},cxx=${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION},cuda=${GGML_CUDA},repack=${GGML_CPU_REPACK}"")
+    "WL_DRIVER_GIT_SHA=\"${WL_DRIVER_SHA}\""
+    "WL_DRIVER_BUILD_FLAGS=\"build=${CMAKE_BUILD_TYPE},cxx=${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION},cuda=${GGML_CUDA},repack=${GGML_CPU_REPACK}\"")
 if (WIN32)
-    target_link_libraries(wl-driver PRIVATE ws2_32 bcrypt)
+    target_link_libraries(wl-driver PRIVATE ws2_32 bcrypt psapi) # R10 G-A3-5: GetProcessMemoryInfo
 endif()

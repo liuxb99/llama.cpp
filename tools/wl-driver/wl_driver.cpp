@@ -37,7 +37,16 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <string>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h> // R10 G-A3-5: engine.status memory self-report
+#endif
 
 // Internal ggml allocation API (declared in ggml/src/ggml-impl.h, implemented
 // in ggml.c with C linkage). The driver links ggml directly; declared here
@@ -239,6 +248,7 @@ struct WeightInfo {
 
 struct Discovery {
     std::map<std::string, WeightInfo> tensors; // sorted by name, deterministic
+    std::set<std::string> gguf_names;          // R10 WL9-07: GGUF manifest names (discovery-v2 filter)
     bool mtp = false;
 
     void record(ggml_tensor * t) {
@@ -333,6 +343,7 @@ struct Driver {
     std::string edit_profile = "cpu-safe"; // R10 WL9-01: cpu-safe | extra-whole | gpu
     bool        extra_bufts = false;       // R10 WL9-01: use_extra_bufts passed to the loader
     int64_t     moe_cache_mib = 0;         // R10 WL9-21: actual MoE cache size (MiB)
+    int64_t     private_budget_mib = 0;    // R10 G-A3-5: private-copy budget (MiB; 0 = unlimited)
     std::string journal_path;
     std::ofstream journal;
 
@@ -557,6 +568,9 @@ json op_weights_read(Driver & d, const json & req) {
         auto it = d.disc.tensors.find(name);
         if (it == d.disc.tensors.end())
             return {{"ok", false}, {"error", "unknown_tensor"}, {"tensor", name}};
+        // R10 G-A1-3 / spec weights.read: HOST_EXTRA (repack) tensors refuse reads.
+        if (it->second.buffer_class == "HOST_EXTRA")
+            return {{"ok", false}, {"error", "buffer_class_extra"}, {"tensor", name}};
         ggml_tensor * t = it->second.t;
         int64_t nb = ggml_nbytes(t);
         if (size > uint64_t(nb) || mem_off > uint64_t(nb) - size)
@@ -585,7 +599,8 @@ static std::string guard_extent(Driver & d, const WlxExtent & e, std::string & d
     }
     if (wi.writable == "none") { detail = "readonly_buffer"; return "readonly_buffer"; }
     if (wi.writable == "partial" && !(e.mem_offset == 0 && e.size == uint64_t(nb))) {
-        detail = "repack_whole_tensor_only"; return "repack_whole_tensor_only";
+        // R10 G-A1-3: HOST_EXTRA partial writes are refused with this code.
+        detail = "buffer_class_extra"; return "buffer_class_extra";
     }
     // audit fix (P0): extents on block-quantized tensors must cover whole
     // quant blocks (block-aligned offset and block-multiple size) unless
@@ -634,6 +649,13 @@ bool ensure_private_copy(Driver & d, WeightInfo & wi) {
     return true;
 }
 
+// R10 G-A3-5: private-copy budget ledger (sum of per-tensor priv sizes, MiB).
+static int64_t private_total_mib(const Driver & d) {
+    size_t total = 0;
+    for (const auto & kv : d.disc.tensors) total += kv.second.priv_size;
+    return int64_t(total / (1024 * 1024));
+}
+
 json op_weights_apply(Driver & d, const json & req) {
     if (!req.contains("wlx_file")) return {{"ok", false}, {"error", "missing wlx_file"}};
     std::vector<uint8_t> blob;
@@ -678,8 +700,17 @@ json op_weights_apply(Driver & d, const json & req) {
     // live copy, and every later kernel sees the same ->data.
     for (const auto & e : extents) {
         auto itw = d.disc.tensors.find(e.name);
-        if (itw != d.disc.tensors.end()) ensure_private_copy(d, itw->second);
+        if (itw == d.disc.tensors.end()) continue;
+        // R10 WL9-05: check rc — a failed allocation must not write partial data.
+        if (!ensure_private_copy(d, itw->second))
+            return {{"ok", false}, {"error", "private_copy_alloc_failed"}, {"tensor", e.name},
+                    {"rolled_back", false}, {"tainted", d.tainted}, {"generation", d.generation}};
     }
+    // R10 G-A3-5: private-copy budget ledger — refuse before any write.
+    if (d.private_budget_mib > 0 && private_total_mib(d) > d.private_budget_mib)
+        return {{"ok", false}, {"error", "private_budget_exceeded"},
+                {"budget_mib", d.private_budget_mib}, {"used_mib", private_total_mib(d)},
+                {"rolled_back", false}, {"tainted", d.tainted}, {"generation", d.generation}};
 
     // per-extent base sha check against live bytes
     std::vector<std::vector<uint8_t>> base_bytes(extents.size());
@@ -800,8 +831,16 @@ json op_weights_apply_full(Driver & d, const json & req) {
     if (wi.writable == "none")
         return {{"ok", false}, {"error", "readonly_buffer"}, {"tensor", name}};
     if (wi.writable == "partial" && blob.size() != size_t(nb))
-        return {{"ok", false}, {"error", "repack_whole_tensor_only"}, {"tensor", name}};
-    ensure_private_copy(d, it->second); // R9 P6: private copy before first write
+        return {{"ok", false}, {"error", "buffer_class_extra"}, {"tensor", name}};
+    // R10 WL9-05: check rc — a failed allocation must not write partial data.
+    if (!ensure_private_copy(d, it->second))
+        return {{"ok", false}, {"error", "private_copy_alloc_failed"}, {"tensor", name},
+                {"rolled_back", false}, {"tainted", d.tainted}};
+    // R10 G-A3-5: private-copy budget ledger — refuse before any write.
+    if (d.private_budget_mib > 0 && private_total_mib(d) > d.private_budget_mib)
+        return {{"ok", false}, {"error", "private_budget_exceeded"},
+                {"budget_mib", d.private_budget_mib}, {"used_mib", private_total_mib(d)},
+                {"tensor", name}, {"rolled_back", false}, {"tainted", d.tainted}};
 
     double t0 = now_ms();
     if (d.ctx) llama_synchronize(d.ctx);
@@ -903,13 +942,28 @@ json op_engine_status(Driver & d) {
     j["generation"]   = d.generation;
     j["version_id"]   = d.version_id;
     j["tainted"]      = d.tainted;
-    j["moe_cache_mib"] = 0;
+    j["moe_cache_mib"] = d.moe_cache_mib; // R10 WL9-21: actual value, not hard-coded 0
     j["load_mode"]    = d.load_mode_str;
-    j["repack"]       = false;
+    { // R10 WL9-01: report whether repack buffers are actually in use.
+        bool repack_in_use = false;
+        for (const auto & kv : d.disc.tensors)
+            if (kv.second.buffer_class == "HOST_EXTRA") { repack_in_use = true; break; }
+        j["repack"] = repack_in_use;
+    }
     j["clears_total"] = d.clears_total;
     j["n_tensors"]    = int(d.disc.tensors.size());
     j["mtp"]          = d.disc.mtp;
     j["build_hash"]   = d.build_hash;
+#ifdef _WIN32
+    // R10 G-A3-5: memory self-report (private commit + working set).
+    {
+        PROCESS_MEMORY_COUNTERS pmc;
+        if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+            j["mem_private_bytes"]     = int64_t(pmc.PrivateUsage);
+            j["mem_working_set_bytes"] = int64_t(pmc.WorkingSetSize);
+        }
+    }
+#endif
     // R9 Agent C / P4+P6 honesty: offload config, where weights actually
     // live (buffer names recorded at discovery time), KV high-water mark.
     j["gpu_layers"]   = d.gpu_layers;
@@ -1192,6 +1246,7 @@ int main(int argc, char ** argv) {
     int gpu_layers = 0;        // R9 Agent C / P6: partial offload depth
     std::string edit_profile = "cpu-safe"; // R10 WL9-01: cpu-safe | extra-whole | gpu
     int64_t moe_cache_mib = 0;             // R10 WL9-21: actual MoE cache size (MiB)
+    int64_t private_budget_mib = 0;        // R10 G-A3-5: private-copy budget (MiB; 0 = unlimited)
     std::string journal_path;
 
     for (int i = 1; i < argc; i++) {
@@ -1209,6 +1264,7 @@ int main(int argc, char ** argv) {
         else if (a == "--gpu-layers") gpu_layers = std::stoi(next("--gpu-layers"));
         else if (a == "--edit-profile") edit_profile = next("--edit-profile");
         else if (a == "--moe-cache-mib") moe_cache_mib = std::stoll(next("--moe-cache-mib"));
+        else if (a == "--private-budget-mib") private_budget_mib = std::stoll(next("--private-budget-mib"));
         else if (a == "--journal") journal_path = next("--journal");
         else { fprintf(stderr, "wl-driver: unknown arg %s\n", a.c_str()); return 2; }
     }
@@ -1232,6 +1288,7 @@ int main(int argc, char ** argv) {
     d.edit_profile  = edit_profile;
     d.extra_bufts   = (edit_profile != "cpu-safe");
     d.moe_cache_mib = moe_cache_mib;
+    d.private_budget_mib = private_budget_mib;
     // R10 WL9-21: deterministic build identity = fork git sha + build flags
     // (no __DATE__/__TIME__ - G-R-2 requires reproducibility across builds).
     d.build_hash = sha256_hex(std::string("wl-driver r10 |") + WL_DRIVER_GIT_SHA + " | " + WL_DRIVER_BUILD_FLAGS);
@@ -1300,6 +1357,30 @@ int main(int argc, char ** argv) {
             } else {
                 d.disc.mtp = true;
             }
+        }
+    }
+
+    // ---- R10 WL9-07 discovery-v2: GGUF manifest filter ----
+    // Keep only graph leaves whose name is in the GGUF manifest AND whose
+    // buffer usage == WEIGHTS. cb_eval warmup also visits activation names
+    // (e.g. ffn_moe_logits-0); dropping them makes the caps tensor set equal
+    // the GGUF set and turns activation writes into unknown_tensor (G-A1-2).
+    {
+        gguf_init_params gip;
+        gip.no_alloc = true;
+        gip.ctx = nullptr;
+        gguf_context * g = gguf_init_from_file(d.model_path.c_str(), gip);
+        if (g) {
+            const int64_t n = gguf_get_n_tensors(g);
+            for (int64_t i = 0; i < n; i++) {
+                const char * tn = gguf_get_tensor_name(g, i);
+                if (tn) d.disc.gguf_names.insert(tn);
+            }
+            gguf_free(g);
+        }
+        for (auto it = d.disc.tensors.begin(); it != d.disc.tensors.end(); ) {
+            const bool keep = d.disc.gguf_names.count(it->first) && it->second.weights_usage;
+            if (!keep) it = d.disc.tensors.erase(it); else ++it;
         }
     }
 

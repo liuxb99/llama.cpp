@@ -1,0 +1,9 @@
+{
+ "gate": "G-A1-2",
+ "check": "caps tensor set == gguf tensor set (both shards); set differences empty",
+ "gguf_tensor_count": 912,
+ "caps_tensor_count": 912,
+ "only_in_gguf": [],
+ "only_in_caps": [],
+ "verdict": "PASS"
+}

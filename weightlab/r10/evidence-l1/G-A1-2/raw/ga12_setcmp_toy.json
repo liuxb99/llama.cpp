@@ -1,0 +1,10 @@
+{
+ "gate": "G-A1-2",
+ "check": "caps tensor set == gguf tensor set (toy.gguf)",
+ "model": "D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf",
+ "gguf_tensor_count": 122,
+ "caps_tensor_count": 122,
+ "only_in_gguf": [],
+ "only_in_caps": [],
+ "verdict": "PASS"
+}

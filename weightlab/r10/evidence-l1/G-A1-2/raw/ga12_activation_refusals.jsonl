@@ -1,0 +1,3 @@
+{"build_hash":"07954c7e916a7754240f3166a2503e40232d6e4cdbe0fefa51953ba1047155ee","cuda":false,"event":"ready","gpu_devices":[{"description":"13th Gen Intel(R) Core(TM) i7-13700HX","name":"CPU","reg":"CPU","type":0}],"gpu_layers":0,"model":"D:/GGUF/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf","mtp":true,"n_embd":2048,"n_expert":0,"n_layer":40,"n_tensors_discovered":912}
+{"error":"unknown_tensor","ok":false,"op":"weights.apply_full","tensor":"ffn_moe_logits-0"}
+{"error":"unknown_tensor","ok":false,"op":"weights.apply_full","tensor":"blk.0.attn_q.weight (reshaped)"}

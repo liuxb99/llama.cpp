@@ -679,8 +679,11 @@ json op_weights_apply(Driver & d, const json & req) {
                        {"readback_sha", sha256_hex(rb.data(), rb.size())},
                        // R9 P6 backing-memory evidence: the tensor now lives
                        // in a private heap copy and kernels read this pointer.
+                       // data_ptr != orig_data_ptr proves the swap; the kernels
+                       // dereference t->data (ggml-cpu reads ->data directly).
                        {"private_copy", itw != d.disc.tensors.end() && itw->second.priv != nullptr},
-                       {"data_ptr", t ? reinterpret_cast<uintptr_t>(t->data) : uintptr_t(0)}});
+                       {"data_ptr", t ? reinterpret_cast<uintptr_t>(t->data) : uintptr_t(0)},
+                       {"orig_data_ptr", itw != d.disc.tensors.end() ? reinterpret_cast<uintptr_t>(itw->second.orig_data) : uintptr_t(0)}});
     }
     return {{"ok", true}, {"generation", d.generation}, {"version_id", d.version_id},
             {"per_extent", per}, {"outcome", "applied"},

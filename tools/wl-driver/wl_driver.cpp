@@ -957,7 +957,8 @@ json op_engine_status(Driver & d) {
 #ifdef _WIN32
     // R10 G-A3-5: memory self-report (private commit + working set).
     {
-        PROCESS_MEMORY_COUNTERS pmc;
+        // PROCESS_MEMORY_COUNTERS_EX: PrivateUsage (private commit) is only in the _EX form.
+        PROCESS_MEMORY_COUNTERS_EX pmc;
         if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
             j["mem_private_bytes"]     = int64_t(pmc.PrivateUsage);
             j["mem_working_set_bytes"] = int64_t(pmc.WorkingSetSize);

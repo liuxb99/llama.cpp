@@ -1,0 +1,150 @@
+{
+  "bundle_id": "e3f3b36d7465b3e9",
+  "gate_ids": [
+    "G-A1-2"
+  ],
+  "repo": {
+    "url": "https://github.com/ggml-org/llama.cpp.git",
+    "commit": "337bf04cb5867c1432d8dc16b59ba5b84e7e2b62",
+    "tree_clean": true
+  },
+  "driver": {
+    "fork_commit": "99eb160e11dda8aecf68f902e7537152b83d2dd8",
+    "build_flags": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_CPU=ON -DGGML_CPU_REPACK=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_ALL_WARNINGS=ON -DLLAMA_BUILD_APP=ON -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_EXAMPLES=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=ON -DWL_DRIVER_GIT_SHA=f3276ee48186f2c5c289c55a0fedf1a44552b34e",
+    "build_hash": "256404fa58cafd519e110f4504e426d0fab65ef8fbd5f1ecb475e59b174e9bb0",
+    "profile": "cpu-safe"
+  },
+  "env": {
+    "code": "ODA",
+    "os": "Windows 11",
+    "arch": "AMD64",
+    "cpu_flags": [
+      "model:Intel64 Family 6 Model 191 Stepping 2, GenuineIntel"
+    ],
+    "go_version": "go version go1.26.5 windows/amd64",
+    "cc_version": "cc (Rev7, Built by MSYS2 project) 16.1.0",
+    "fp_contract": "IEEE-754 binary32/binary64, Release builds, no fast-math; gcc 16.1.0 MSYS2 ucrt64 Rev7, CMake/Ninja; GGML_NATIVE=OFF"
+  },
+  "models": [
+    {
+      "role": "recipient",
+      "parts": [
+        {
+          "name": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+          "size": 20516282464,
+          "sha256": "ba74a00bd2cecd3c64af682668fc7d28175765f769c020b8026a37d998c0b50e"
+        },
+        {
+          "name": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00002-of-00002.gguf",
+          "size": 11520258240,
+          "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+        }
+      ]
+    },
+    {
+      "role": "toy",
+      "parts": [
+        {
+          "name": "toy.gguf",
+          "size": 10822272,
+          "sha256": "f7d0c045fd8d7518443e1ef07c5a89c809a2472dd00bbeac9b19a9b8fa41ae1d"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    "printf '{\"op\":\"weights.caps\"}\n' | ./build-r10/bin/wl-driver.exe --model \"D:/GGUF/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf\" --mmap --ctx 4096 > caps_real_cpu-safe.jsonl",
+    "printf '{\"op\":\"weights.caps\"}\n' | ./build-r10/bin/wl-driver.exe --model D:/AI-llama-cpp/wsl-r10/weightlab/data/toy-qwen4exp/toy.gguf --ctx 512 > caps_toy.jsonl",
+    "printf '{\"op\":\"weights.apply_full\",\"tensor\":\"ffn_moe_logits-0\",\"file\":\"nonexistent.wlx\"}\n{\"op\":\"weights.apply_full\",\"tensor\":\"blk.0.attn_q.weight (reshaped)\",\"file\":\"nonexistent.wlx\"}\n' | ./build-r10/bin/wl-driver.exe --model <real-shard-1> --mmap --ctx 4096 > ga12_activation_refusals.jsonl",
+    "python ga12_setcmp.py ga12_record.json caps_def2.json   # caps set vs GGUF manifest (both shards)"
+  ],
+  "seeds": {},
+  "required_tests": [
+    {
+      "name": "caps_set_compare_real_model_pass",
+      "status": "pass"
+    },
+    {
+      "name": "caps_set_compare_toy_pass",
+      "status": "pass"
+    },
+    {
+      "name": "activation_write_unknown_tensor_pass",
+      "status": "pass"
+    }
+  ],
+  "raw_records": [
+    {
+      "path": "weightlab/r10/evidence-l1/G-A1-2/raw/caps_real_cpu-safe.jsonl",
+      "sha256": "63d86fa7a1b1b0c0936a852ccb1e9456ecd8fe1615802e08fcd448e6bfe9d634",
+      "bytes": 224213
+    },
+    {
+      "path": "weightlab/r10/evidence-l1/G-A1-2/raw/caps_toy.jsonl",
+      "sha256": "5a3b2b8b83559c1604ec6d96abe944ab08af9140777871af9f362289fad6cf81",
+      "bytes": 26087
+    },
+    {
+      "path": "weightlab/r10/evidence-l1/G-A1-2/raw/ga12_activation_refusals.jsonl",
+      "sha256": "b67fb09859045e3ae422152f3822ecf7ec6f693fe7e7755efdb092ea0ba906f6",
+      "bytes": 609
+    },
+    {
+      "path": "weightlab/r10/evidence-l1/G-A1-2/raw/ga12_setcmp_real.json",
+      "sha256": "d5deee56a21eafc24af5826a8f059e1dbd433d084a2c0833c52df94fe514a6ef",
+      "bytes": 230
+    },
+    {
+      "path": "weightlab/r10/evidence-l1/G-A1-2/raw/ga12_setcmp_toy.json",
+      "sha256": "dc9aecedb94f2475967264de2a715039322db1567b591acbdddd2b87f6ee5468",
+      "bytes": 279
+    },
+    {
+      "path": "weightlab/r10/evidence-l1/G-A1-2/raw/model_sha256.txt",
+      "sha256": "82489a9e424e6bb1bb02eb314e0037860e644884cabb8079c696ef0f8cfddd21",
+      "bytes": 244
+    }
+  ],
+  "results": {
+    "G-A1-2": {
+      "real_model": {
+        "caps_tensor_count": 912,
+        "gguf_tensor_count": 912,
+        "only_in_gguf": [],
+        "only_in_caps": [],
+        "profile": "cpu-safe",
+        "n_tensors_discovered": 912,
+        "driver_build_hash": "07954c7e916a7754240f3166a2503e40232d6e4cdbe0fefa51953ba1047155ee"
+      },
+      "toy": {
+        "caps_tensor_count": 122,
+        "gguf_tensor_count": 122,
+        "only_in_gguf": [],
+        "only_in_caps": []
+      },
+      "activation_writes": [
+        {
+          "tensor": "ffn_moe_logits-0",
+          "op": "weights.apply_full",
+          "response": {
+            "ok": false,
+            "error": "unknown_tensor"
+          }
+        },
+        {
+          "tensor": "blk.0.attn_q.weight (reshaped)",
+          "op": "weights.apply_full",
+          "response": {
+            "ok": false,
+            "error": "unknown_tensor"
+          }
+        }
+      ],
+      "notes": "discovery-v2 filter (WL9-07) drops non-manifest graph leaves; caps completeness enumerates all model shards (shard_paths_of helper, chunk-3f). Executed by predecessor Muse-1c 2026-12-21; raw records committed unmodified; bundle assembly by Muse-1d per task instruction (no re-run)."
+    }
+  },
+  "verdict": {
+    "G-A1-2": "PASS"
+  },
+  "created_utc": "2026-12-21T16:39:03Z"
+}

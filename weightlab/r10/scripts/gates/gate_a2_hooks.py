@@ -43,7 +43,10 @@ WTensor = "blk.10.ffn_down_exps.weight"
 def tok_sha(s: WlSession, n: int = N_TOK) -> str:
     r = s.send({"op": "engine.infer", "prompt": PROMPT, "n_predict": n,
                    "temperature": 0.0, "seed": 42})
-    return sha256_hex(json.dumps(strip_timing(r), sort_keys=True).encode())
+    assert r.get("ok"), f"engine.infer failed: {r.get('error')}"
+    # hash ONLY the generated token ids: generation/version_id/kv counters
+    # legitimately advance across hook ops and must not pollute the output hash
+    return sha256_hex(json.dumps(r.get("tokens"), sort_keys=True).encode())
 
 
 def tensor_sha(s: WlSession, name: str) -> str:

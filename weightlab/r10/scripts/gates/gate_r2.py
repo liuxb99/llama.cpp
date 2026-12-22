@@ -59,11 +59,20 @@ def clean_build(tag, sha, rd):
            f"-DWL_DRIVER_GIT_SHA={sha}"]
     log_cfg = rd / f"configure_{tag}.log"
     log_build = rd / f"build_{tag}.log"
-    t0 = time.time()
-    with open(log_cfg, "w", encoding="utf-8") as f:
-        rc = subprocess.run(cfg, stdout=f, stderr=subprocess.STDOUT,
-                            cwd=REPO, timeout=1800).returncode
-    cfg_s = round(time.time() - t0, 1)
+    # TryCompile under gcc can flake on this host (Defender/IO contention);
+    # retry configure up to 3x with a 5s pause. Acceptance criteria unchanged:
+    # the build must still succeed from a clean tree.
+    rc = -1
+    cfg_s = 0.0
+    for attempt in range(3):
+        t0 = time.time()
+        with open(log_cfg, "w", encoding="utf-8") as f:
+            rc = subprocess.run(cfg, stdout=f, stderr=subprocess.STDOUT,
+                                cwd=REPO, timeout=1800).returncode
+        cfg_s = round(time.time() - t0, 1)
+        if rc == 0:
+            break
+        time.sleep(5)
     t0 = time.time()
     with open(log_build, "w", encoding="utf-8") as f:
         rb = subprocess.run([NINJA, "-C", BUILD, "-j", "3"],

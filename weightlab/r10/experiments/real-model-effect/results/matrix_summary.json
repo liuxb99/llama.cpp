@@ -23,5 +23,31 @@
   "nan_inf": [],
   "residue_spotcheck_pass": true,
   "wall_total_s": 1186.2
+ },
+ {
+  "cat": "router",
+  "alpha": 0.5,
+  "tensor": "blk.20.ffn_gate_inp.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "aee1ccd8d8d9330f2f80d80f02694f0e08fd87f33975598ebcb8d5b2936d91d8",
+  "mix_mode": "F32 linear mix alpha=0.5",
+  "tensor_type": "F32",
+  "correct_rescored": 24,
+  "n": 40,
+  "improved": [
+   "ID1"
+  ],
+  "regressed": [
+   "MD5",
+   "CD4",
+   "CC1",
+   "CC2",
+   "CC3"
+  ],
+  "net": -4,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 977.3
  }
 ]

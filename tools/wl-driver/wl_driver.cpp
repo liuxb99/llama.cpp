@@ -1535,6 +1535,57 @@ json op_engine_infer(Driver & d, const json & req) {
     llama_synchronize(d.ctx);
     llama_batch_ext_free(bext);
     llama_sampler_free(chain);
+
+    // R10 G-A6-2 fix: the MTP (nextn) block is never exercised by the main
+    // context decode, so edits confined to it left the inference fingerprint
+    // invariant (first G-A6-2 run: 26 blk.4.* tensors unchanged). Run one
+    // deterministic MTP decode (fixed token + zero state embedding, same
+    // inputs as warmup_mtp) with logits output and fold its hash into the
+    // fingerprint, making MTP-block weights causally visible without
+    // relaxing any gate threshold.
+    if (ok && d.ctx_mtp) {
+        llama_memory_clear(llama_get_memory(d.ctx_mtp), true);
+        const int32_t n_embd_out = llama_model_n_embd_out(d.model);
+        std::vector<float> zero_state(size_t(n_embd_out), 0.0f);
+        llama_batch_ext * mb = llama_batch_ext_init(d.ctx_mtp);
+        if (!mb) {
+            ok = false; err = "mtp_batch_init_failed";
+        } else {
+            const llama_pos mpos = 0;
+            const int32_t idx = llama_batch_ext_add_token(mb, 0, d.tok0);
+            bool mok = idx >= 0 &&
+                llama_batch_ext_set_pos(mb, idx, &mpos) &&
+                llama_batch_ext_set_embd_state(mb, idx, { zero_state.data(), 1, size_t(n_embd_out) }) &&
+                llama_batch_ext_set_output_logits(mb, idx, true);
+            if (mok) mok = llama_process(d.ctx_mtp, LLAMA_PROCESS_TYPE_DECODE, mb) == 0;
+            if (mok) {
+                float * mlog = llama_get_logits_ith(d.ctx_mtp, -1);
+                if (!mlog) {
+                    ok = false; err = "mtp_logits_unavailable";
+                } else {
+                    int64_t nFinite = 0, nNan = 0, nInf = 0;
+                    float absMax = 0.0f;
+                    for (int32_t v = 0; v < n_vocab; v++) {
+                        const float x = mlog[v];
+                        if (std::isnan(x))      { nNan++; }
+                        else if (std::isinf(x)) { nInf++; }
+                        else { nFinite++; const float ax = std::fabs(x); if (ax > absMax) absMax = ax; }
+                    }
+                    const std::string msha =
+                        sha256_hex(reinterpret_cast<const uint8_t*>(mlog), size_t(n_vocab) * sizeof(float));
+                    fingerprint_acc += msha;
+                    steps.push_back({{"step", int(gen_tokens.size())}, {"mtp", true},
+                                     {"logits_sha256", msha}, {"logits_finite", nFinite},
+                                     {"logits_nan", nNan}, {"logits_inf", nInf},
+                                     {"logits_absmax", absMax}});
+                }
+            } else if (ok) {
+                ok = false; err = "mtp_decode_failed";
+            }
+            llama_batch_ext_free(mb);
+        }
+    }
+
     const llama_pos kv_after = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
 
     json resp;

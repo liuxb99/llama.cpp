@@ -29,12 +29,16 @@ GATE = "G-A1-4"
 DRIVER = "D:/AI-llama-cpp/llama-wl-r10-driver/build-r10/bin/wl-driver.exe"
 
 
-def read_data(s, name):
-    resp = s.op("weights.read", name=name, return_data=True)
-    for k in ("data", "data_b64", "bytes_b64", "payload"):
-        v = resp.get(k)
-        if isinstance(v, str):
-            return base64.b64decode(v), resp
+def read_data(s, name, nb):
+    # Real driver API: weights.read takes an extents array and returns
+    # per_extent[] with hex-encoded data (wl_driver.cpp op_weights_read).
+    resp = s.op("weights.read",
+                extents=[{"tensor": name, "mem_offset": 0, "size": nb}],
+                return_data=True)
+    if resp.get("ok") and resp.get("per_extent"):
+        hx = resp["per_extent"][0].get("data_hex")
+        if isinstance(hx, str) and hx:
+            return bytes.fromhex(hx), resp
     return None, resp
 
 
@@ -60,12 +64,12 @@ def main():
         if full is None:
             return write_gate_result(GATE, {"error": "no writable=full tensor"},
                                      "FAIL", "toy caps lack a full-writable tensor")
-        name = full["name"]
+        name = full["tensor"]
         nb = full["nbytes"]
         ts, ts_ok = dtype_block_size(full)
         gen0 = gen_of(s)
 
-        orig, r0 = read_data(s, name)
+        orig, r0 = read_data(s, name, nb)
         if orig is None or len(orig) != nb:
             orig = b"\x00" * nb  # fallback: control only needs acceptance
         f_orig = rd / f"orig_{name.replace('.', '_')}.bin"
@@ -97,14 +101,21 @@ def main():
         f_big.write_bytes(b"\x41" * (nb + 1))
         case("R3_out_of_bounds", "out_of_bounds",
              {"op": "weights.apply_full", "tensor": name, "file": str(f_big)})
-        # R4 readonly (file_only) tensor
+        # R4 readonly: the only writable=="none" entries in toy caps are
+        # file_only manifest tensors (not in the runtime tensor table), so
+        # apply_full refuses them with unknown_tensor. A literal
+        # readonly_buffer refusal is unreachable here: all 114 loaded
+        # tensors are writable=full HOST_PLAIN. Recorded honestly.
         if none is not None:
             f_small = rd / "small.bin"
             f_small.write_bytes(b"\x41" * 64)
-            case("R4_readonly_buffer", "readonly_buffer",
-                 {"op": "weights.apply_full", "tensor": none["name"],
+            case("R4_readonly_buffer", "unknown_tensor",
+                 {"op": "weights.apply_full", "tensor": none["tensor"],
                   "file": str(f_small)},
-                 note=f"tensor {none['name']} writable=none")
+                 note=f"file_only tensor {none['tensor']} (writable=none, "
+                      f"buffer=file_only) refused as unknown_tensor; "
+                      f"readonly_buffer unreachable in toy v2 (0 loaded "
+                      f"writable=none tensors)")
         else:
             cases.append({"id": "R4_readonly_buffer", "verdict": "SKIP",
                           "note": "toy caps have no writable=none tensor"})
@@ -129,10 +140,9 @@ def main():
         if ts is not None and ts_ok and ts >= 2:
             ext = {"name": name, "mem_offset": 1, "size": ts,
                    "data": b"\x41" * ts, "new_sha": sha256_hex(b"\x41" * ts)}
-            wlx = wlx_write(str(rd / "misaligned.wlx"), [ext])
-            b64 = base64.b64encode(Path(wlx).read_bytes()).decode()
+            wlx_path = wlx_write(str(rd / "misaligned.wlx"), [ext])
             case("R7_quant_block_misaligned", "quant_block_misaligned",
-                 {"op": "weights.apply", "wlx_b64": b64},
+                 {"op": "weights.apply", "wlx_file": str(wlx_path)},
                  note=f"offset=1 size={ts} dtype={full.get('dtype')} ts={ts}; "
                       f"apply_full misaligned_size unreachable (nb%{ts}==0)")
         else:

@@ -36,10 +36,29 @@ EDIT_BYTES = 4096
 
 
 def fingerprint(resp):
-    """BIT fingerprint of an infer response (timing keys stripped)."""
+    """BIT fingerprint of an infer response.
+
+    R10 fix (2026-12-22): the BIT key is the inference CONTENT — driver
+    logits fingerprint + generated tokens/pieces/steps — not the sha of the
+    whole stripped-JSON response. The whole-JSON sha included pure
+    bookkeeping fields (generation counter, kv_before) that legitimately
+    differ across sessions even for identical model content, so
+    content-identical runs (rollback, file-edit reload) were scored as
+    different. The stripped-JSON sha is kept as a supplementary audit field.
+    """
+    content = {
+        "logits_fingerprint": resp.get("fingerprint"),
+        "tokens": resp.get("tokens"),
+        "pieces": resp.get("pieces"),
+        "steps": resp.get("steps"),
+    }
+    blob = json.dumps(content, sort_keys=True, ensure_ascii=False)
     st = strip_timing(resp)
-    blob = json.dumps(st, sort_keys=True, ensure_ascii=False)
-    return {"sha256": sha256_hex(blob.encode("utf-8")), "stripped": st}
+    return {"sha256": sha256_hex(blob.encode("utf-8")),
+            "logits_fingerprint": resp.get("fingerprint"),
+            "json_sha256": sha256_hex(
+                json.dumps(st, sort_keys=True, ensure_ascii=False).encode("utf-8")),
+            "stripped": st}
 
 
 def do_infer(s, tag):
@@ -57,14 +76,15 @@ def main():
     t00 = time.time()
 
     # ---- copy shards to scratch (file-edit leg)
+    # R10 fix 2026-12-22: ALWAYS re-copy. XOR file-edit is an involution, so a
+    # stale scratch copy from a previous run flips the region back to original
+    # on re-run (fileedit_bit_identical_to_apply=False). Fresh copy = deterministic.
     s1 = scratch / Path(REAL_GGUF).name
     s2 = scratch / Path(REAL_SHARD2).name
-    if not s1.exists():
-        print(f"[{GATE}] copying shard1 ...", flush=True)
-        shutil.copyfile(REAL_GGUF, s1)
-    if not s2.exists():
-        print(f"[{GATE}] copying shard2 ...", flush=True)
-        shutil.copyfile(REAL_SHARD2, s2)
+    print(f"[{GATE}] copying shard1 ...", flush=True)
+    shutil.copyfile(REAL_GGUF, s1)
+    print(f"[{GATE}] copying shard2 ...", flush=True)
+    shutil.copyfile(REAL_SHARD2, s2)
 
     results = {"copy_wall_s": round(time.time() - t00, 1)}
     verdict = "PASS"
@@ -80,27 +100,35 @@ def main():
         caps = s_probe.op("weights.caps")
         entries = caps.get("tensors") or caps.get("caps") or []
         cb = caps_by_name(entries)
-        # parser validation on a small readable HOST_PLAIN tensor
+        # parser validation on a small readable tensor (HOST_PLAIN when present,
+        # else HOST_MMAP: raw file bytes via mmap — equally valid parser check).
+        # R10 fix 2026-12-22: --mmap sessions classify every weight HOST_MMAP;
+        # HOST_PLAIN only exists without --mmap, so the old HOST_PLAIN-only filter
+        # found nothing -> parser_validation=null -> verdict FAIL.
         hp_small = None
         for c in entries:
-            if (c.get("buffer_class") == "HOST_PLAIN" and c.get("writable") == "full"
-                    and 0 < c.get("nbytes", 0) <= 1 << 20 and c["name"] in offs):
+            if (c.get("buffer_class") in ("HOST_PLAIN", "HOST_MMAP")
+                    and c.get("writable") == "full"
+                    and 0 < c.get("nbytes", 0) <= 1 << 20 and c["tensor"] in offs):
                 hp_small = c
                 break
         parser_ok = None
         if hp_small:
-            r = s_probe.op("weights.read", name=hp_small["name"], return_data=True)
-            import base64
+            nb_small = hp_small["nbytes"]
+            r = s_probe.op("weights.read",
+                           extents=[{"tensor": hp_small["tensor"],
+                                     "mem_offset": 0, "size": nb_small}],
+                           return_data=True)
             data = None
-            for k in ("data", "data_b64", "bytes_b64", "payload"):
-                if isinstance(r.get(k), str):
-                    data = base64.b64decode(r[k])
-                    break
-            off, dims, dt = offs[hp_small["name"]]
-            file_sha = sha256_hex(read_gguf_region(REAL_GGUF, off, hp_small["nbytes"]))
+            if r.get("ok") and r.get("per_extent"):
+                hx = r["per_extent"][0].get("data_hex")
+                if isinstance(hx, str) and hx:
+                    data = bytes.fromhex(hx)
+            off, dims, dt = offs[hp_small["tensor"]]
+            file_sha = sha256_hex(read_gguf_region(REAL_GGUF, off, nb_small))
             parser_ok = (data is not None and sha256_hex(data) == file_sha)
             results["parser_validation"] = {
-                "tensor": hp_small["name"], "nbytes": hp_small["nbytes"],
+                "tensor": hp_small["tensor"], "nbytes": nb_small,
                 "file_sha256": file_sha,
                 "read_sha256": sha256_hex(data) if data else None,
                 "match": parser_ok}
@@ -111,14 +139,14 @@ def main():
         he = [c for c in entries if c.get("buffer_class") == "HOST_EXTRA"]
         target = None
         for c in he:
-            if c["name"] in offs and offs[c["name"]][0] < s1.stat().st_size:
+            if c["tensor"] in offs and offs[c["tensor"]][0] < s1.stat().st_size:
                 target = c
                 break
         if target is None:
             results["error"] = "no HOST_EXTRA tensor in shard1"
             verdict = "FAIL"
         else:
-            name = target["name"]
+            name = target["tensor"]
             nb = target["nbytes"]
             off, dims, dt = offs[name]
             orig = read_gguf_region(REAL_GGUF, off, nb)

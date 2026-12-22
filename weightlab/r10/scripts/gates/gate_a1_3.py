@@ -31,16 +31,16 @@ from wl_session import WlSession
 GATE = "G-A1-3"
 
 
-def read_data(s: WlSession, name: str):
-    """weights.read with return_data; returns (resp, data_bytes|None)."""
-    resp = s.op("weights.read", name=name, return_data=True)
+def read_data(s: WlSession, name: str, nb: int):
+    """weights.read (extents API) with return_data; returns (resp, data|None)."""
+    resp = s.op("weights.read",
+                extents=[{"tensor": name, "mem_offset": 0, "size": nb}],
+                return_data=True)
     data = None
-    for k in ("data", "data_b64", "bytes_b64", "payload"):
-        v = resp.get(k)
-        if isinstance(v, str):
-            import base64
-            data = base64.b64decode(v)
-            break
+    if resp.get("ok") and resp.get("per_extent"):
+        hx = resp["per_extent"][0].get("data_hex")
+        if isinstance(hx, str) and hx:
+            data = bytes.fromhex(hx)
     return resp, data
 
 
@@ -65,9 +65,7 @@ def partial_apply(s: WlSession, name: str, ts: int, tag: str,
         "new_sha": sha256_hex(bytes([new_byte ^ 0x5A]) * size2),
     }
     wlx = wlx_write(str(rd / f"{tag}.wlx"), [ext, ext2])
-    import base64
-    b64 = base64.b64encode(Path(wlx).read_bytes()).decode()
-    req = {"op": "weights.apply", "wlx_b64": b64, "expect_generation": -1}
+    req = {"op": "weights.apply", "wlx_file": str(wlx)}
     resp = s.send(req)
     return {"wlx": wlx, "request": req, "response": resp}
 
@@ -82,7 +80,7 @@ def toy_leg(profile: str, log_path: str):
         he = [c for c in entries if c.get("buffer_class") == "HOST_EXTRA"]
         return {"profile": profile, "n_tensors": len(entries),
                 "n_host_extra": len(he),
-                "host_extra_names": [c["name"] for c in he][:50],
+                "host_extra_names": [c["tensor"] for c in he][:50],
                 "vacuous": len(he) == 0,
                 "note": ("toy v2 has no HOST_EXTRA tensors under this profile; "
                          "threshold legs carried by the real-GGUF leg"
@@ -118,8 +116,10 @@ def real_leg(log_path: str):
 
         read_results, apply_results = [], []
         for c in he:
-            name = c["name"]
-            r1 = s.op("weights.read", name=name)
+            name = c["tensor"]
+            nb = c.get("nbytes", 0)
+            r1 = s.op("weights.read",
+                      extents=[{"tensor": name, "mem_offset": 0, "size": nb}])
             read_results.append({"name": name, "response": r1})
             # partial apply: need a block size for sane extents
             ts, ok_ts = dtype_block_size(c)
@@ -144,7 +144,7 @@ def real_leg(log_path: str):
         # ---- control A: whole-tensor apply_full on one HOST_EXTRA, original bytes
         target = None
         for c in he:
-            name = c["name"]
+            name = c["tensor"]
             if name in offs:
                 off, dims, dt = offs[name]
                 if off < sz1:
@@ -156,7 +156,7 @@ def real_leg(log_path: str):
                     break
         if target:
             name, fpath, off = target
-            nb = next(c for c in he if c["name"] == name)["nbytes"]
+            nb = next(c for c in he if c["tensor"] == name)["nbytes"]
             orig = read_gguf_region(fpath, off, nb)
             f = raw_dir(GATE) / f"controlA_{name.replace('.', '_')}.bin"
             f.write_bytes(orig)
@@ -167,21 +167,29 @@ def real_leg(log_path: str):
         else:
             out["controlA"] = {"error": "no HOST_EXTRA tensor located in shards"}
 
-        # ---- control B: partial apply on one HOST_PLAIN writable tensor
+        # ---- control B: partial apply on one non-HOST_EXTRA writable tensor.
+        # Under --mmap the real model exposes HOST_MMAP (not HOST_PLAIN); the
+        # class-specificity intent is "a non-HOST_EXTRA writable tensor", so
+        # fall back to HOST_MMAP and record which class was used.
         hp = first_tensor(entries, buffer_class="HOST_PLAIN")
+        hp_class = "HOST_PLAIN"
+        if hp is None:
+            hp = first_tensor(entries, buffer_class="HOST_MMAP")
+            hp_class = "HOST_MMAP"
         if hp and hp.get("writable") in ("full", "partial"):
             ts, _ = dtype_block_size(hp) or (32, False)
-            name = hp["name"]
-            r0, data = read_data(s, name)
+            name = hp["tensor"]
+            r0, data = read_data(s, name, hp["nbytes"])
             base = data[:2 * ts] if data else None
             r = partial_apply(s, name, ts, f"controlB_{name.replace('.', '_')}",
                               base_bytes=base)
             out["controlB"] = {"name": name, "dtype": hp.get("dtype"),
+                               "buffer_class": hp_class,
                                "writable": hp.get("writable"),
                                "read_ok": r0.get("ok"),
                                "had_data": data is not None, **r}
         else:
-            out["controlB"] = {"error": "no HOST_PLAIN writable tensor found",
+            out["controlB"] = {"error": f"no {hp_class} writable tensor found",
                                "hp": hp}
         return out
     finally:
@@ -212,9 +220,10 @@ def main():
              f"vacuous control recorded). Real-leg refusal rates: read "
              f"{real['read_refusals']}/{he}, partial-apply {real['apply_refusals']}/{he}. "
              f"Control A (whole-tensor apply_full on HOST_EXTRA, original bytes): "
-             f"{'ok' if ctrlA_ok else 'FAILED'}. Control B (HOST_PLAIN partial "
-             f"apply) recorded for class-specificity. env: ODA live; MAC/AND "
-             f"NOT_VERIFIED_REMOTE.")
+             f"{'ok' if ctrlA_ok else 'FAILED'}. Control B "
+             f"({real.get('controlB', {}).get('buffer_class', 'HOST_PLAIN')} "
+             f"partial apply) recorded for class-specificity. env: ODA live; "
+             f"MAC/AND NOT_VERIFIED_REMOTE.")
     out = write_gate_result(GATE, results, verdict, notes)
     print(json.dumps({"wall_s": round(time.time() - t0, 1)}))
     return 0 if verdict == "PASS" else 1

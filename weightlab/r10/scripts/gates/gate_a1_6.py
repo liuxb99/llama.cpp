@@ -52,11 +52,14 @@ def do_infer(s, tag):
     return fp
 
 
-def read_data(s, name):
-    r = s.op("weights.read", name=name, return_data=True)
-    for k in ("data", "data_b64", "bytes_b64", "payload"):
-        if isinstance(r.get(k), str):
-            return base64.b64decode(r[k]), r
+def read_data(s, name, nb):
+    r = s.op("weights.read",
+             extents=[{"tensor": name, "mem_offset": 0, "size": nb}],
+             return_data=True)
+    if r.get("ok") and r.get("per_extent"):
+        hx = r["per_extent"][0].get("data_hex")
+        if isinstance(hx, str) and hx:
+            return bytes.fromhex(hx), r
     return None, r
 
 
@@ -68,8 +71,7 @@ def partial_apply(s, name, extents, tag, fault=None):
         exts.append({"name": name, "mem_offset": off, "size": size,
                      "data": data, "new_sha": sha256_hex(data)})
     wlx = wlx_write(str(rd / f"{tag}.wlx"), exts)
-    b64 = base64.b64encode(Path(wlx).read_bytes()).decode()
-    req = {"op": "weights.apply", "wlx_b64": b64}
+    req = {"op": "weights.apply", "wlx_file": str(wlx)}
     if fault is not None:
         req["fault"] = {"fail_write_at": fault}
     resp = s.send(req)
@@ -89,6 +91,21 @@ def leg(gate_results, tag, model, ngl, do_fileedit, scratch=None):
     rd = raw_dir(GATE)
     out = {"tag": tag, "model": Path(model).name, "ngl": ngl}
     gate_results[tag] = out
+    # R10 fix (2026-12-22): pre-copy the model (and its split-shard sibling)
+    # into the scratch dir BEFORE the first launch. launch() already points
+    # the driver at the scratch path, but the copy used to happen only later
+    # in the fileedit block -> "failed to open GGUF file" on every scratch leg.
+    if scratch:
+        scratch = Path(scratch)
+        scratch.mkdir(parents=True, exist_ok=True)
+        src1 = REAL_GGUF if model == REAL_GGUF else model
+        sm1 = scratch / Path(src1).name
+        if not sm1.exists() or sm1.stat().st_size != Path(src1).stat().st_size:
+            shutil.copyfile(src1, sm1)
+        if model == REAL_GGUF:
+            sm2 = scratch / Path(REAL_SHARD2).name
+            if not sm2.exists() or sm2.stat().st_size != Path(REAL_SHARD2).stat().st_size:
+                shutil.copyfile(REAL_SHARD2, sm2)
     try:
         s = launch(model, ngl, str(rd / f"session_{tag}.jsonl"),
                    scratch_model=(Path(scratch) / Path(model).name) if scratch else None)
@@ -126,14 +143,14 @@ def leg(gate_results, tag, model, ngl, do_fileedit, scratch=None):
             out["error"] = "no DEVICE tensor with validated dtype block size"
             return out
         tc, ts = target
-        name, nb = tc["name"], tc["nbytes"]
+        name, nb = tc["tensor"], tc["nbytes"]
         out["target"] = {"name": name, "dtype": tc.get("dtype"), "nbytes": nb,
                          "buffer_class": tc.get("buffer_class"),
                          "buft_name": tc.get("buft_name")}
 
         # original bytes: prefer weights.read (proves DEVICE read path);
         # fall back to the GGUF file region
-        orig, r_read = read_data(s, name)
+        orig, r_read = read_data(s, name, nb)
         orig_from = "weights.read"
         if orig is None or len(orig) != nb:
             orig_from = "gguf_file"
@@ -202,7 +219,7 @@ def leg(gate_results, tag, model, ngl, do_fileedit, scratch=None):
                                  "tainted": fbr.get("tainted"),
                                  "ok": fbr.get("ok"), "error": fbr.get("error")}
         # restore verification: read back the target's first 2*ts bytes
-        cur, r_cur = read_data(s, name)
+        cur, r_cur = read_data(s, name, nb)
         if cur is not None and len(cur) >= 2 * ts:
             out["restore_bit_exact"] = sha256_hex(cur[:2 * ts]) == \
                 sha256_hex(orig[:2 * ts])

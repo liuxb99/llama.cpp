@@ -151,19 +151,34 @@ def gguf_tensor_offsets(path: str) -> dict:
             else:
                 raise ValueError(f"unknown gguf metadata type {t}")
 
+        alignment = 32  # GGUF_DEFAULT_ALIGNMENT (ggml/include/gguf.h:47)
         for _ in range(n_kv):
-            read_str()
+            key = read_str()
             (t,) = struct.unpack("<I", f.read(4))
-            skip_val(t)
+            if key == "general.alignment" and t == 4:
+                alignment = struct.unpack("<I", f.read(4))[0]
+            else:
+                skip_val(t)
         out = {}
         for _ in range(n_tensors):
             name = read_str()
             (nd,) = struct.unpack("<I", f.read(4))
             dims = struct.unpack("<" + "Q" * nd, f.read(8 * nd)) if nd else ()
-            (off,) = struct.unpack("<Q", f.read(8))
+            # GGUF v3 tensor info layout: name | n_dims | dims | TYPE (u32) |
+            # OFFSET (u64, data-section relative). Verified 2026-12-22 against
+            # Qwen4-35B-A3B UD-IQ4_XS shard 1: reading OFFSET first (the old
+            # order here) yielded type|off_lo<<32 garbage for 910/911 tensors.
             (dt,) = struct.unpack("<I", f.read(4))
+            (off,) = struct.unpack("<Q", f.read(8))
             out[name] = (off, dims, dt)
-        data_start = f.tell()
+        pos = f.tell()
+        # llama.cpp ggml/src/gguf.cpp:777 — the data section starts at
+        # GGML_PAD(position after last tensor info, alignment); alignment comes
+        # from the general.alignment KV (u32, default 32). Verified 2026-12-22:
+        # shard1 info ends at 11006548, driver data starts at 11006560 =
+        # PAD(11006548, 32); uniform +12 shift confirmed for first and late
+        # tensors via 16-byte pattern search in the file.
+        data_start = (pos + alignment - 1) // alignment * alignment
     return {k: (data_start + v[0], v[1], v[2]) for k, v in out.items()}
 
 
@@ -272,7 +287,9 @@ def dtype_block_size(caps_entry: dict):
 
 
 def caps_by_name(caps: list) -> dict:
-    return {c["name"]: c for c in caps}
+    # weights.caps entries key the tensor name under "tensor" (wl_driver.cpp
+    # op_weights_caps); earlier scripts assumed "name".
+    return {c.get("tensor") or c.get("name"): c for c in caps}
 
 
 def first_tensor(caps: list, **match):

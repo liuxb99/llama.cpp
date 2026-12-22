@@ -38,15 +38,24 @@ N_PREDICT = 4
 CRASH_EXIT = 3221225477  # 0xC0000005
 
 
+VOLATILE_KEYS = ("generation", "version_id")
+
+
 def fingerprint(resp):
-    st = strip_timing(resp)
-    blob = json.dumps(st, sort_keys=True, ensure_ascii=False)
-    return {"sha256": sha256_hex(blob.encode("utf-8")), "stripped": st}
+    # BIT contract: timing AND transaction metadata (generation/version_id)
+    # are volatile across a fresh reload; only the payload is compared.
+    fp = strip_timing(resp)
+    if isinstance(fp, dict):
+        fp = {k: v for k, v in fp.items() if k not in VOLATILE_KEYS}
+    blob = json.dumps(fp, sort_keys=True, ensure_ascii=False)
+    return {"sha256": sha256_hex(blob.encode("utf-8")), "stripped": fp}
 
 
 def do_infer(s, tag):
+    # topk: per-step top-k logits as evidence surface (P5 req.6) — the BIT
+    # fingerprint then covers logits, not just decoded tokens.
     resp = s.op("engine.infer", prompt=PROMPT, n_predict=N_PREDICT,
-                temperature=0.0)
+                temperature=0.0, topk=8)
     fp = fingerprint(resp)
     fp["tag"] = tag
     return fp
@@ -63,13 +72,16 @@ def read_data(s, name, nb):
     return None, r
 
 
-def partial_apply(s, name, extents, tag, fault=None):
-    """extents: list of (mem_offset, size, new_bytes). Returns req+resp."""
+def partial_apply(s, name, extents, tag, fault=None, base_shas=None):
+    """extents: list of (mem_offset, size, new_bytes). Returns req+resp.
+    base_shas: list of hex sha256 of the LIVE bytes at each extent before
+    the transaction (transaction-safe protocol; None -> zero base_sha)."""
     rd = raw_dir(GATE)
     exts = []
-    for off, size, data in extents:
+    for i, (off, size, data) in enumerate(extents):
         exts.append({"name": name, "mem_offset": off, "size": size,
-                     "data": data, "new_sha": sha256_hex(data)})
+                     "data": data, "new_sha": sha256_hex(data),
+                     "base_sha": base_shas[i] if base_shas else None})
     wlx = wlx_write(str(rd / f"{tag}.wlx"), exts)
     req = {"op": "weights.apply", "wlx_file": str(wlx)}
     if fault is not None:
@@ -175,7 +187,9 @@ def leg(gate_results, tag, model, ngl, do_fileedit, scratch=None):
         new0 = bytes(b ^ 0xFF for b in orig[:ts])
         new1 = bytes(b ^ 0xA5 for b in orig[ts:2 * ts])
         pa = partial_apply(s, name, [(0, ts, new0), (ts, ts, new1)],
-                           f"apply_{tag}")
+                           f"apply_{tag}",
+                           base_shas=[sha256_hex(orig[:ts]),
+                                      sha256_hex(orig[ts:2 * ts])])
         resp = pa["response"]
         out["partial_apply"] = {"ok": resp.get("ok"), "error": resp.get("error"),
                                 "response_keys": sorted(resp.keys()),
@@ -210,24 +224,41 @@ def leg(gate_results, tag, model, ngl, do_fileedit, scratch=None):
         out["infer_changed"] = ib["sha256"] != ia["sha256"]
 
         # fault-injected rollback: fail the 2nd extent write -> ext0 rolls back
+        # base = current live state (new0||new1 from the apply above)
         fb = partial_apply(s, name, [(0, ts, bytes([0x11]) * ts),
                                      (ts, ts, bytes([0x22]) * ts)],
-                           f"rollback_{tag}", fault=1)
+                           f"rollback_{tag}", fault=1,
+                           base_shas=[sha256_hex(new0), sha256_hex(new1)])
         fbr = fb["response"]
         out["fault_rollback"] = {"response": fbr,
                                  "rolled_back": fbr.get("rolled_back"),
                                  "tainted": fbr.get("tainted"),
                                  "ok": fbr.get("ok"), "error": fbr.get("error")}
+        # no partial modification: ext0 rolled back to new0, ext1 untouched
+        cur_fb, _ = read_data(s, name, nb)
+        if cur_fb is not None and len(cur_fb) >= 2 * ts:
+            out["fault_no_partial_modification"] = (
+                cur_fb[:ts] == new0 and cur_fb[ts:2 * ts] == new1)
+        else:
+            out["fault_no_partial_modification"] = None
+
+        # clean restore transaction: write the original bytes back
+        rs = partial_apply(s, name, [(0, ts, orig[:ts]),
+                                     (ts, ts, orig[ts:2 * ts])],
+                           f"restore_{tag}",
+                           base_shas=[sha256_hex(new0), sha256_hex(new1)])
+        out["restore_apply_ok"] = rs["response"].get("ok")
         # restore verification: read back the target's first 2*ts bytes
         cur, r_cur = read_data(s, name, nb)
         if cur is not None and len(cur) >= 2 * ts:
             out["restore_bit_exact"] = sha256_hex(cur[:2 * ts]) == \
                 sha256_hex(orig[:2 * ts])
-            out["restore_note"] = "weights.read after fault rollback matches original"
+            out["restore_note"] = "clean restore transaction; weights.read " \
+                "after restore matches original"
         else:
             out["restore_bit_exact"] = None
             out["restore_note"] = "weights.read unavailable/refused on this " \
-                "tensor after rollback; fault response recorded instead"
+                "tensor after restore; fault response recorded instead"
 
         # file-edit + reload BIT comparison
         if do_fileedit and scratch:
@@ -309,6 +340,8 @@ def main():
             "partial_apply_ok": (out.get("partial_apply") or {}).get("ok"),
             "readback_bit_exact": out.get("readback_bit_exact"),
             "infer_changed": out.get("infer_changed"),
+            "fault_no_partial_modification": out.get("fault_no_partial_modification"),
+            "restore_apply_ok": out.get("restore_apply_ok"),
             "restore_bit_exact": out.get("restore_bit_exact"),
             "fileedit_bit_identical": out.get("fileedit_bit_identical"),
             "error": out.get("error") or out.get("error_midleg"),
@@ -331,6 +364,10 @@ def main():
         if c["readback_bit_exact"] is not True:
             all_ok = False
         if c["infer_changed"] is not True:
+            all_ok = False
+        if c["fault_no_partial_modification"] is False:
+            all_ok = False
+        if c["restore_apply_ok"] is not True:
             all_ok = False
         if c["restore_bit_exact"] is not True and c["restore_bit_exact"] is not None:
             all_ok = False

@@ -1,0 +1,90 @@
+{
+ "frozen_at": "2026-12-22T16:37:28+08:00",
+ "directive": "user message_id 22940 - WeightLab R1 real weight improvement experiment order",
+ "model": {
+  "name": "qwen4-35b-a3b-abliterated-ud-iq4_xs-mac",
+  "gguf_dir": "D:/GGUF/Qwen4-35B-A3B-UD-IQ4_XS",
+  "shard1_sha256": "ba74a00bd2cecd3c64af682668fc7d28175765f769c020b8026a37d998c0b50e",
+  "shard2_sha256_prefix": "419b9385 (matches GT0 atlas shard2; full value in results/baseline40.json meta)",
+  "read_only": true
+ },
+ "driver": {
+  "binary": "D:/AI-llama-cpp/llama-wl-r10-effect/build-r10-cpu/bin/wl-driver.exe",
+  "build_hash": "9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d",
+  "branch": "weightlab/r10-real-effect",
+  "head_commit": "769cdd2568dd59ae76b669a7eeb7c1de9820de2f"
+ },
+ "inference_params": {
+  "seed": 1337,
+  "temperature": 0.0,
+  "ngl": 0,
+  "threads": 8,
+  "n_predict": {
+   "math": 256,
+   "reasoning": 160,
+   "code": 400,
+   "instruction": 160
+  }
+ },
+ "questions": {
+  "file": "questions_40.json",
+  "n": 40,
+  "sha256": "f40ed5f19cc30fd81fb6562d1f17a0ee12e33642bd613a35cdec6ac565081559"
+ },
+ "verifier": {
+  "file": "rme_harness.py",
+  "git_commit": "769cdd2568dd59ae76b669a7eeb7c1de9820de2f",
+  "hardening": [
+   "empty-stderr compile retry (cpp/rust)",
+   "Go stdlib import auto-injection"
+  ]
+ },
+ "environment": {
+  "os": "Windows-11-10.0.26200-SP0",
+  "cpu": "i7-13700HX 16C/24T",
+  "ram_gb": 32,
+  "gpu": "RTX 4060 Laptop 8GB (idle, ngl=0 CPU-only inference)",
+  "gpp": "C:/msys64/ucrt64/bin/g++.exe 16.1.0",
+  "go": "1.26.5",
+  "rustc": "1.96.0"
+ },
+ "scores": {
+  "runtime_scored": {
+   "correct": 23,
+   "n": 40,
+   "file": "results/baseline40.json",
+   "note": "contains 5 verifier-defect failures (3 C++ empty-stderr flake + 2 Go import)"
+  },
+  "rescored_authoritative": {
+   "correct": 28,
+   "n": 40,
+   "file": "results/baseline40_rescored.json",
+   "per_category": {
+    "math": "8/10",
+    "reasoning": "7/10",
+    "code": "10/10",
+    "instruction": "3/10"
+   }
+  },
+  "verifier_fix_gain_not_model_gain": "runtime 23 -> rescored 28 delta=5 is verifier defect repair, NOT model improvement",
+  "remaining_failures_12": [
+   "ID1",
+   "ID2",
+   "ID3",
+   "ID4",
+   "ID5",
+   "IT2",
+   "IT5",
+   "RD3",
+   "RT3",
+   "RT4",
+   "MD1",
+   "MD3"
+  ],
+  "failure_class": "all 12 = truncation/format-control class (correct reasoning cut before final line, or answer wrapped in repetition)"
+ },
+ "consistency_checks": {
+  "determinism": "seed=1337/temp=0/ngl=0/threads=8 -> identical fingerprints across processes (verified pilot R1/C1/I1 x2 runs)",
+  "cpp_go_math_rescore_consistency": "CC1-3 rescore exit=0 deterministic; CD2/CD4 rescore exit=0 deterministic; MD1/MD3 unchanged (verifier-independent failures)"
+ }
+}

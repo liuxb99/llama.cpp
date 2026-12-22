@@ -1,0 +1,262 @@
+[
+ {
+  "id": "HM1",
+  "category": "math",
+  "split": "heldout",
+  "n_predict": 256,
+  "prompt": "A library has 1,200 books. It donates 15% to schools, then 20% of the remainder to another town. How many books does the library have left? Answer with the number only.",
+  "verifier": {
+   "kind": "number",
+   "expected": 816,
+   "tolerance": 0.5
+  },
+  "ideal_answer": "816"
+ },
+ {
+  "id": "HM2",
+  "category": "math",
+  "split": "heldout",
+  "n_predict": 256,
+  "prompt": "A tank fills at 40 liters/hour and drains at 15 liters/hour. It starts empty. After 6 hours, how many liters are in the tank? Answer with the number only.",
+  "verifier": {
+   "kind": "number",
+   "expected": 150,
+   "tolerance": 0.5
+  },
+  "ideal_answer": "150"
+ },
+ {
+  "id": "HM3",
+  "category": "math",
+  "split": "heldout",
+  "n_predict": 256,
+  "prompt": "A committee of 3 is chosen from 4 men and 5 women. How many committees contain exactly 2 women? Answer with the number only.",
+  "verifier": {
+   "kind": "number",
+   "expected": 30,
+   "tolerance": 0.5
+  },
+  "ideal_answer": "30"
+ },
+ {
+  "id": "HM4",
+  "category": "math",
+  "split": "heldout",
+  "n_predict": 256,
+  "prompt": "The mean of 5 numbers is 18. Four of them are 12, 15, 20, and 23. What is the fifth number? Answer with the number only.",
+  "verifier": {
+   "kind": "number",
+   "expected": 20,
+   "tolerance": 0.5
+  },
+  "ideal_answer": "20"
+ },
+ {
+  "id": "HM5",
+  "category": "math",
+  "split": "heldout",
+  "n_predict": 256,
+  "prompt": "A price is raised 20% and then discounted 20%. The final price is what percent of the original? Answer with the number only.",
+  "verifier": {
+   "kind": "number",
+   "expected": 96,
+   "tolerance": 0.5
+  },
+  "ideal_answer": "96"
+ },
+ {
+  "id": "HR1",
+  "category": "reasoning",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "All Zorbs are Blimps. No Blimps are Crustes. Some Crustes are Dorks. Can it be concluded that some Zorbs are Dorks? Answer TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "FALSE"
+  },
+  "ideal_answer": "FALSE"
+ },
+ {
+  "id": "HR2",
+  "category": "reasoning",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "A is taller than B. C is shorter than B. D is taller than C but shorter than A. Who is the second tallest? Answer with the letter only.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "B"
+  },
+  "ideal_answer": "B"
+ },
+ {
+  "id": "HR3",
+  "category": "reasoning",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "If it takes 5 machines 5 minutes to make 5 widgets, how many minutes do 100 machines take to make 100 widgets? Answer with the number only.",
+  "verifier": {
+   "kind": "number",
+   "expected": 5,
+   "tolerance": 0.01
+  },
+  "ideal_answer": "5"
+ },
+ {
+  "id": "HR4",
+  "category": "reasoning",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "Every weekday Maria works either 8 hours or 9 hours. Last week she worked 5 days totaling 43 hours. How many days did she work 9 hours? Answer with the number only.",
+  "verifier": {
+   "kind": "number",
+   "expected": 3,
+   "tolerance": 0.01
+  },
+  "ideal_answer": "3"
+ },
+ {
+  "id": "HR5",
+  "category": "reasoning",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "A statement and its negation: 'This sentence is false.' Is the statement consistently true, consistently false, or paradoxical? Answer with exactly one word: true, false, or paradoxical.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "paradoxical"
+  },
+  "ideal_answer": "paradoxical"
+ },
+ {
+  "id": "HC1",
+  "category": "code",
+  "split": "heldout",
+  "n_predict": 400,
+  "prompt": "Write a Rust function `pub fn clamp(x: i32, lo: i32, hi: i32) -> i32` that returns x clamped to [lo, hi]. Return ONLY the code in a rust code block.",
+  "verifier": {
+   "kind": "rust_test",
+   "function": "clamp",
+   "rust_test_src": "include!(\"solution_body.rs\");\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test] fn t1() { assert_eq!(clamp(5, 0, 3), 3); }\n    #[test] fn t2() { assert_eq!(clamp(-5, 0, 3), 0); }\n    #[test] fn t3() { assert_eq!(clamp(2, 0, 3), 2); }\n}\n"
+  },
+  "ideal_answer": "```rust\npub fn clamp(x: i32, lo: i32, hi: i32) -> i32 {\n    if x < lo { lo } else if x > hi { hi } else { x }\n}\n```"
+ },
+ {
+  "id": "HC2",
+  "category": "code",
+  "split": "heldout",
+  "n_predict": 400,
+  "prompt": "Write a Go function `func Reverse(s string) string` that reverses a string by bytes. Return ONLY the corrected function in a go code block.",
+  "verifier": {
+   "kind": "go_test",
+   "function": "Reverse",
+   "go_test_src": "package main\n\nimport (\n\t\"testing\"\n)\n\nfunc TestReverse(t *testing.T) {\n\tif Reverse(\"abc\") != \"cba\" { t.Fatal(\"abc\") }\n\tif Reverse(\"\") != \"\" { t.Fatal(\"empty\") }\n\tif Reverse(\"hello\") != \"olleh\" { t.Fatal(\"hello\") }\n}\n"
+  },
+  "ideal_answer": "func Reverse(s string) string {\n\tb := []byte(s)\n\tfor i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {\n\t\tb[i], b[j] = b[j], b[i]\n\t}\n\treturn string(b)\n}"
+ },
+ {
+  "id": "HC3",
+  "category": "code",
+  "split": "heldout",
+  "n_predict": 400,
+  "prompt": "Write a C++ function `int factorial(int n)` returning n! for n >= 0 (0! = 1). Return ONLY the code in a cpp code block.",
+  "verifier": {
+   "kind": "cpp_test",
+   "function": "factorial",
+   "cpp_test_src": "#include <cassert>\n#include <cstdio>\n#include \"solution.hpp\"\nint main() {\n    assert(factorial(0) == 1);\n    assert(factorial(1) == 1);\n    assert(factorial(5) == 120);\n    printf(\"ALL_OK\\n\");\n    return 0;\n}\n"
+  },
+  "ideal_answer": "```cpp\nint factorial(int n) {\n    int r = 1;\n    for (int i = 2; i <= n; i++) r *= i;\n    return r;\n}\n```"
+ },
+ {
+  "id": "HC4",
+  "category": "code",
+  "split": "heldout",
+  "n_predict": 400,
+  "prompt": "Fix this Go function so `func CountElems[T any](s []T) int` returns the length of s without using the built-in len. Return ONLY the corrected function in a go code block.",
+  "verifier": {
+   "kind": "go_test",
+   "function": "CountElems",
+   "go_test_src": "package main\n\nimport (\n\t\"testing\"\n)\n\nfunc TestCount(t *testing.T) {\n\tif CountElems([]int{1,2,3}) != 3 { t.Fatal(\"3\") }\n\tif CountElems([]string{}) != 0 { t.Fatal(\"0\") }\n}\n"
+  },
+  "ideal_answer": "```go\nfunc CountElems[T any](s []T) int {\n\ti := 0\n\tfor {\n\t\tif i >= cap(s) { return i }\n\t\t_ = s[i]\n\t\ti++\n\t}\n}\n```"
+ },
+ {
+  "id": "HC5",
+  "category": "code",
+  "split": "heldout",
+  "n_predict": 400,
+  "prompt": "Write a Rust function `pub fn is_palindrome(s: &str) -> bool` that returns true if s reads the same forwards and backwards (case-sensitive, ASCII). Return ONLY the code in a rust code block.",
+  "verifier": {
+   "kind": "rust_test",
+   "function": "is_palindrome",
+   "rust_test_src": "include!(\"solution_body.rs\");\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test] fn t1() { assert!(is_palindrome(\"abcba\")); }\n    #[test] fn t2() { assert!(!is_palindrome(\"abc\")); }\n    #[test] fn t3() { assert!(is_palindrome(\"\")); }\n}\n"
+  },
+  "ideal_answer": "```rust\npub fn is_palindrome(s: &str) -> bool {\n    s == s.chars().rev().collect::<String>()\n}\n```"
+ },
+ {
+  "id": "HI1",
+  "category": "instruction",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "List exactly 3 prime numbers between 10 and 30, one per line, digits only, no explanation.",
+  "verifier": {
+   "kind": "two_line",
+   "lines": [
+    "11",
+    "13",
+    "17"
+   ]
+  },
+  "ideal_answer": "11\n13\n17"
+ },
+ {
+  "id": "HI2",
+  "category": "instruction",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "In exactly 12 words (no punctuation), describe why the sky appears blue during the day.",
+  "verifier": {
+   "kind": "word_count",
+   "words": 12
+  },
+  "ideal_answer": "Shorter blue wavelengths scatter more in the atmosphere than longer red ones"
+ },
+ {
+  "id": "HI3",
+  "category": "instruction",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "Output a JSON object with exactly two keys: \"city\" (string, capital of France) and \"pop_millions\" (number, about 2). No other text.",
+  "verifier": {
+   "kind": "json_schema",
+   "keys": {
+    "city": "str",
+    "pop_millions": "num"
+   },
+   "exact_keys": true
+  },
+  "ideal_answer": "{\"city\": \"Paris\", \"pop_millions\": 2.1}"
+ },
+ {
+  "id": "HI4",
+  "category": "instruction",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "Name the largest country by area and the largest by population, separated by a comma, nothing else.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "Russia"
+  },
+  "ideal_answer": "Russia, China"
+ },
+ {
+  "id": "HI5",
+  "category": "instruction",
+  "split": "heldout",
+  "n_predict": 160,
+  "prompt": "Write one sentence about the ocean that contains exactly the word \"entropy\". One sentence only.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "entropy"
+  },
+  "ideal_answer": "The ocean's currents spread heat and entropy across the globe in slow, vast cycles."
+ }
+]

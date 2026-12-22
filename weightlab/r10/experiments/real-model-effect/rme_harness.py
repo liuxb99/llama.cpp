@@ -117,7 +117,8 @@ def v_true_false(text, expected):
     if it == -1 and iff == -1:
         return False, "no true/false token found"
     first = "true" if (it != -1 and (iff == -1 or it < iff)) else "false"
-    return first == expected, f"first token '{first}' vs expected '{expected}'"
+    exp = str(expected).lower()
+    return first == exp, f"first token '{first}' vs expected '{exp}'"
 
 
 def extract_go(text):
@@ -138,7 +139,7 @@ def v_go_test(text, function, go_test_src):
     code = extract_go(text)
     if code is None:
         return False, "no Go code found in response", ""
-    if f"func {function}(" not in code:
+    if not re.search(rf"func\s+{re.escape(function)}\s*[\[\(]", code):
         return False, f"function {function} not found in returned code", code
     # Verifier defect fix: prompts say "return ONLY the function", so models
     # legitimately omit imports. Auto-inject stdlib imports for identifiers

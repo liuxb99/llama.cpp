@@ -101,6 +101,7 @@ A/B 細節：`ga62_ab/multi_tensor_results.json`（3/4 測試 nextn 張量可見
 - driver：`weightlab/r10/evidence-l1/G-R-2/`、`G-A1-1/`（gate_result.json + 原始記錄）。
 - effect：REPORT_CLAUDE_REVIEW.md（§5c–5e 含本結案更正）、results/ 全部矩陣輸出。
 - 回滾證據：`ga62_ab/final_restore.json`（restored=true）；driver exe 舊版 `wl-driver_old.exe` 保留。
+- `ga62_ab/` 的 8 個 *.bin edit-payload 依 repo gitignore 政策（*.bin，source+docs only）保留於磁碟不入庫；位元組身分由 `blobs.meta`（hnorm A/B 對之 orig/edited sha256）與 `result_new.json` 保存，且可由唯讀模型+編輯規格重現。
 - 模型 shard1 SHA256 實驗前後驗證未變（`ba74a00b…`）。
 
 ---

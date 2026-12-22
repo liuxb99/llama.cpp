@@ -410,12 +410,17 @@ def score(q, text):
 # ------------------------------------------------------------- gguf edit ----
 def make_expert_transplant_payload(src_expert, dst_expert, out_path,
                                    layer=0, tensor="ffn_gate_exps"):
-    """Byte-level expert transplant: copy expert src_expert's quantized block
-    bytes over expert dst_expert in blk.{layer}.{tensor}.weight. Original GGUF
-    is never modified (read-only source; payload written to out_path)."""
+    """Byte-level row transplant: copy hidden-dim row src_expert's quantized
+    block bytes over row dst_expert in the target tensor. `tensor` may be a
+    short name ("ffn_gate_exps", combined with layer) or a full tensor name
+    ("blk.3.attn_q.weight"). Original GGUF is never modified (read-only
+    source; payload written to out_path)."""
     sys.path.insert(0, GGUF_PY)
     from gguf import GGUFReader  # noqa
-    tname = f"blk.{layer}.{tensor}.weight"
+    if tensor.startswith("blk."):
+        tname = tensor
+    else:
+        tname = f"blk.{layer}.{tensor}.weight"
     reader = GGUFReader(MODEL)
     tensor_obj = None
     for t in reader.tensors:
@@ -446,11 +451,18 @@ def make_expert_transplant_payload(src_expert, dst_expert, out_path,
     new[dst_expert * row_bytes:(dst_expert + 1) * row_bytes] = src
     with open(out_path, "wb") as f:
         f.write(bytes(new))
+    if len(shape) == 3:
+        semantics = ("contiguous row of n_embd across all experts (IQ4_XS blocks "
+                     "136B along expert dim; single expert is strided, not "
+                     "byte-contiguous)")
+    else:
+        semantics = (f"contiguous row of n_embd ({n_rows}) across full output dim "
+                     f"({n_experts}); quantized blocks contiguous along last dim")
     return {
         "tensor": tname, "shape": [int(x) for x in shape],
         "n_experts": n_experts, "n_rows": n_rows,
         "slice_bytes": int(row_bytes), "total_bytes": int(len(raw)),
-        "slice_semantics": "contiguous row of n_embd across all experts (IQ4_XS blocks 136B along expert dim; single expert is strided, not byte-contiguous)",
+        "slice_semantics": semantics,
         "src_row": src_expert, "dst_row": dst_expert,
         "src_sha256": hashlib.sha256(src).hexdigest(),
         "orig_dst_sha256": hashlib.sha256(raw[dst_expert * row_bytes:(dst_expert + 1) * row_bytes]).hexdigest(),
@@ -530,10 +542,12 @@ def main():
 
     edit_info = None
     if args.phase in ("edit", "rollback"):
+        slug = args.tensor.replace("blk.", "").replace(".weight", "").replace(".", "_")
         payload_path = os.path.join(HERE, "payloads",
-                                    f"e{args.src}_to_e{args.dst}_L{args.layer}.bin")
+                                    f"rt{args.src}_to_{args.dst}_{slug}.bin")
         edit_info = make_expert_transplant_payload(args.src, args.dst, payload_path,
-                                                   layer=args.layer)
+                                                   layer=args.layer,
+                                                   tensor=args.tensor)
         print("edit payload: " + json.dumps({k: v for k, v in edit_info.items()
                                              if k != "payload_path"}), flush=True)
         ap_resp = session.send({"op": "weights.apply_full", "tensor": args.tensor,

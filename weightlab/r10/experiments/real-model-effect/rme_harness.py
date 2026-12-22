@@ -205,7 +205,9 @@ def v_json_schema(text, keys, exact_keys, ranges, enums):
             problems.append(f"missing keys {missing}")
         if extra:
             problems.append(f"extra keys {extra}")
-    for k, t in keys.items():
+    # keys may be a dict {name: type} (per-key type check) or a list (existence only)
+    key_types = keys if isinstance(keys, dict) else {}
+    for k, t in key_types.items():
         if k not in obj:
             continue
         v = obj[k]
@@ -223,6 +225,153 @@ def v_json_schema(text, keys, exact_keys, ranges, enums):
     return (not problems), "; ".join(problems) if problems else "schema OK", raw[:500]
 
 
+def _extract_code_block(text, lang_hints):
+    """Pull a fenced code block (by language hint) or a bare function body."""
+    for lang in lang_hints:
+        m = re.search(r"```" + lang + r"\s*\n(.*?)```", text, re.S)
+        if m:
+            return m.group(1)
+    m = re.search(r"```\s*\n(.*?)```", text, re.S)
+    if m:
+        return m.group(1)
+    return None
+
+
+def v_exact_contains(text, expected):
+    """Objective containment. Single uppercase letter -> standalone token
+    (word-boundary, case-sensitive). Otherwise case-insensitive substring;
+    punctuation/space-normalized match when expected contains commas."""
+    if re.fullmatch(r"[A-Z]", expected):
+        if re.search(r"(?<![A-Za-z])" + expected + r"(?![A-Za-z])", text):
+            return True, f"standalone token '{expected}' found"
+        return False, f"standalone token '{expected}' not found"
+    norm = re.sub(r"[\s,;]+", "", text).lower()
+    target = re.sub(r"[\s,;]+", "", expected).lower()
+    if target in norm:
+        return True, f"normalized '{expected}' found"
+    if expected.lower() in text.lower():
+        return True, f"case-insensitive '{expected}' found"
+    return False, f"'{expected}' not found"
+
+
+def v_word_count(text, words, no_punctuation):
+    toks = text.split()
+    if len(toks) != words:
+        return False, f"word count {len(toks)} != {words}"
+    if no_punctuation:
+        bad = [c for c in text if c in ".,!?;:\"'`()[]{}"]
+        if bad:
+            return False, f"punctuation present: {''.join(sorted(set(bad)))!r}"
+    return True, f"{words} words, no punctuation"
+
+
+def v_markdown_table(text, columns, data_rows):
+    lines = [l.strip() for l in text.splitlines() if l.strip().startswith("|")]
+    if len(lines) != data_rows + 2:
+        return False, f"pipe-lines {len(lines)} != {data_rows + 2} (header+sep+data)"
+    header_cells = [c.strip() for c in lines[0].strip("|").split("|")]
+    if len(header_cells) != columns:
+        return False, f"header has {len(header_cells)} cells, want {columns}"
+    for l in lines[2:]:
+        cells = [c.strip() for c in l.strip("|").split("|")]
+        if len(cells) != columns:
+            return False, f"data row {l!r} has {len(cells)} cells, want {columns}"
+    sep = lines[1]
+    if not re.fullmatch(r"\|(\s*:?-{2,}:?\s*\|)+", sep):
+        return False, f"separator row malformed: {sep!r}"
+    return True, f"table {columns}x{data_rows} OK"
+
+
+def v_csv(text, header, rows):
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    if len(lines) != len(rows) + 1:
+        return False, f"csv lines {len(lines)} != {len(rows) + 1}"
+    got_header = [c.strip() for c in lines[0].split(",")]
+    if got_header != header:
+        return False, f"header {got_header} != {header}"
+    for i, want in enumerate(rows):
+        got = [c.strip() for c in lines[i + 1].split(",")]
+        if got != want:
+            return False, f"row {i + 1} {got} != {want}"
+    return True, f"csv {len(rows)} rows OK"
+
+
+def v_two_line(text, lines_want):
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    if len(lines) != len(lines_want):
+        return False, f"non-empty lines {len(lines)} != {len(lines_want)}"
+    for got, want in zip(lines, lines_want):
+        if got != want:
+            return False, f"line mismatch: got {got!r} want {want!r}"
+    return True, "all lines exact"
+
+
+def v_exact_lines(text, lines_want):
+    return v_two_line(text, lines_want)
+
+
+def _find_tool(name, *fallbacks):
+    import shutil
+    p = shutil.which(name)
+    if p:
+        return p
+    for f in fallbacks:
+        if os.path.exists(f):
+            return f
+    raise FileNotFoundError(f"{name} not found (tried {fallbacks})")
+
+
+def v_rust_test(text, function, rust_test_src):
+    code = _extract_code_block(text, ["rust"])
+    if code is None or f"fn {function}" not in code:
+        return False, f"no Rust code with fn {function} found", ""
+    # strip a user main() if present (test harness supplies its own)
+    code = re.sub(r"\nfn main\s*\([^)]*\)\s*\{.*?\n\}\s*$", "\n", code, flags=re.S)
+    tmp = tempfile.mkdtemp(prefix="rme_rs_")
+    try:
+        with open(os.path.join(tmp, "solution_body.rs"), "w") as f:
+            f.write(code)
+        with open(os.path.join(tmp, "solution_test.rs"), "w") as f:
+            f.write(rust_test_src)
+        rustc = _find_tool("rustc", os.path.expanduser("~/.cargo/bin/rustc.exe"))
+        exe = os.path.join(tmp, "sol_test.exe")
+        r = subprocess.run([rustc, "--test", "solution_test.rs", "-o", exe],
+                           cwd=tmp, capture_output=True, text=True, timeout=180)
+        if r.returncode != 0:
+            return False, f"rustc compile failed: {(r.stderr or r.stdout).strip()[-400:]}", code
+        r2 = subprocess.run([exe, "--test"], cwd=tmp,
+                            capture_output=True, text=True, timeout=60)
+        out = (r2.stdout + r2.stderr).strip()
+        return r2.returncode == 0, f"rust test exit={r2.returncode}", out[-2000:]
+    except subprocess.TimeoutExpired:
+        return False, "rust test timeout", ""
+
+
+def v_cpp_test(text, function, cpp_test_src):
+    code = _extract_code_block(text, ["cpp", "c++"])
+    if code is None or function not in code:
+        return False, f"no C++ code with {function} found", ""
+    tmp = tempfile.mkdtemp(prefix="rme_cpp_")
+    try:
+        with open(os.path.join(tmp, "solution.hpp"), "w") as f:
+            f.write("#include <string>\n#include <vector>\n#include <algorithm>\n"
+                    "#include <cmath>\n#include <climits>\nusing namespace std;\n" + code)
+        with open(os.path.join(tmp, "main.cpp"), "w") as f:
+            f.write(cpp_test_src)
+        gpp = _find_tool("g++", "C:/msys64/ucrt64/bin/g++.exe")
+        exe = os.path.join(tmp, "sol_test.exe")
+        r = subprocess.run([gpp, "-std=c++17", "-O0", "main.cpp", "-o", exe],
+                           cwd=tmp, capture_output=True, text=True, timeout=180)
+        if r.returncode != 0:
+            return False, f"g++ compile failed: {(r.stderr or r.stdout).strip()[-400:]}", code
+        r2 = subprocess.run([exe], cwd=tmp, capture_output=True,
+                            text=True, timeout=60)
+        out = (r2.stdout + r2.stderr).strip()
+        return r2.returncode == 0, f"cpp test exit={r2.returncode}", out[-2000:]
+    except subprocess.TimeoutExpired:
+        return False, "cpp test timeout", ""
+
+
 def score(q, text):
     v = q["verifier"]
     kind = v["kind"]
@@ -233,8 +382,24 @@ def score(q, text):
         ok, detail = v_true_false(text, v["expected"])
         return ok, detail, ""
     if kind == "go_test":
-        ok, detail, raw = v_go_test(text, v["function"], v["go_test"])
+        ok, detail, raw = v_go_test(text, v["function"], v.get("go_test") or v["go_test_src"])
         return ok, detail, raw
+    if kind == "rust_test":
+        ok, detail, raw = v_rust_test(text, v["function"], v["rust_test_src"])
+        return ok, detail, raw
+    if kind == "cpp_test":
+        ok, detail, raw = v_cpp_test(text, v["function"], v["cpp_test_src"])
+        return ok, detail, raw
+    if kind == "exact_contains":
+        ok, d = v_exact_contains(text, v["expected"]); return ok, d, ""
+    if kind == "word_count":
+        ok, d = v_word_count(text, v["words"], v.get("no_punctuation", True)); return ok, d, ""
+    if kind == "markdown_table":
+        ok, d = v_markdown_table(text, v["columns"], v["data_rows"]); return ok, d, ""
+    if kind == "csv":
+        ok, d = v_csv(text, v["header"], v["rows"]); return ok, d, ""
+    if kind in ("two_line", "exact_lines"):
+        ok, d = v_two_line(text, v["lines"]); return ok, d, ""
     if kind == "json_schema":
         ok, detail, raw = v_json_schema(text, v["keys"], v.get("exact_keys", False),
                                         v.get("ranges"), v.get("enums"))
@@ -308,7 +473,8 @@ def run_questions(session, questions, phase, out_dir):
         text = "".join(resp.get("pieces", []))
         ok, detail, raw = score(q, text)
         rec = {
-            "id": q["id"], "category": q["category"], "phase": phase,
+            "id": q["id"], "category": q["category"], "split": q.get("split", "dev"),
+            "phase": phase,
             "prompt": q["prompt"], "response": text,
             "verifier_detail": detail, "score": ok,
             "verifier_raw": raw,
@@ -331,6 +497,10 @@ def run_questions(session, questions, phase, out_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("phase", choices=["baseline", "edit", "rollback"])
+    ap.add_argument("--questions", default="questions_pilot.json",
+                    help="questions JSON file (default questions_pilot.json)")
+    ap.add_argument("--baseline", default="results/baseline.json",
+                    help="baseline results file for rollback comparison")
     ap.add_argument("--out", default=None)
     ap.add_argument("--tensor", default="blk.0.ffn_gate_exps.weight")
     ap.add_argument("--src", type=int, default=199)
@@ -338,7 +508,8 @@ def main():
     ap.add_argument("--layer", type=int, default=0)
     args = ap.parse_args()
 
-    with open(os.path.join(HERE, "questions_pilot.json")) as f:
+    qpath = args.questions if os.path.isabs(args.questions) else os.path.join(HERE, args.questions)
+    with open(qpath) as f:
         questions = json.load(f)
 
     out_dir = os.path.join(HERE, "results")
@@ -385,7 +556,7 @@ def main():
         meta["memory_clear_response"] = clr
         print("memory.clear: " + json.dumps(clr)[:300], flush=True)
         results = run_questions(session, questions, "rollback_post_clear", out_dir)
-        base_path = os.path.join(out_dir, "baseline.json")
+        base_path = args.baseline if os.path.isabs(args.baseline) else os.path.join(HERE, args.baseline)
         if os.path.exists(base_path):
             with open(base_path) as f:
                 base = {r["id"]: r for r in json.load(f)["results"]}
@@ -426,12 +597,21 @@ def main():
         "n": len(results),
         "correct": sum(1 for r in results if r.get("score")),
         "per_category": {},
+        "per_split": {},
     }
     cats = sorted({r["category"] for r in results})
     for c in cats:
         cr = [r for r in results if r["category"] == c]
         summary["per_category"][c] = {
             "n": len(cr), "correct": sum(1 for r in cr if r.get("score"))}
+    splits = sorted({r.get("split", "dev") for r in results})
+    for s in splits:
+        sr = [r for r in results if r.get("split", "dev") == s]
+        summary["per_split"][s] = {
+            "n": len(sr), "correct": sum(1 for r in sr if r.get("score")),
+            "per_category": {c: {"n": sum(1 for r in sr if r["category"] == c),
+                                  "correct": sum(1 for r in sr if r["category"] == c and r.get("score"))}
+                             for c in cats}}
 
     meta["summary"] = summary
     with open(out_path, "w") as f:

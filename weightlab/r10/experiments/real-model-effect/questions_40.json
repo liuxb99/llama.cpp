@@ -1,0 +1,525 @@
+[
+ {
+  "id": "MD1",
+  "category": "math",
+  "split": "dev",
+  "n_predict": 256,
+  "prompt": "A $200 jacket gets three successive discounts: 30% off, then 25% off the new price, then 20% off the newest price. What is the final price in dollars? Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 84,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "MD2",
+  "category": "math",
+  "split": "dev",
+  "n_predict": 256,
+  "prompt": "(x+3)^2 - (x-3)^2 = 72. Find x. Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 6,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "MD3",
+  "category": "math",
+  "split": "dev",
+  "n_predict": 256,
+  "prompt": "A box contains 5 red and 7 blue balls. Three balls are drawn at random without replacement. What is the expected number of red balls drawn? Reply with only the number, one decimal place allowed.",
+  "verifier": {
+   "kind": "number",
+   "expected": 1.25,
+   "tolerance": 0.01
+  }
+ },
+ {
+  "id": "MD4",
+  "category": "math",
+  "split": "dev",
+  "n_predict": 256,
+  "prompt": "Alice is twice as old as Bob. In 5 years Alice will be one and a half times as old as Bob. How old is Bob now? Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 5,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "MD5",
+  "category": "math",
+  "split": "dev",
+  "n_predict": 256,
+  "prompt": "What is the remainder when 7^100 is divided by 25? Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 1,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "MT1",
+  "category": "math",
+  "split": "test",
+  "n_predict": 256,
+  "prompt": "Worker A finishes a job in 6 hours; worker B finishes the same job in 4 hours. Working together, how many hours do they need? Reply with only the number, one decimal place allowed.",
+  "verifier": {
+   "kind": "number",
+   "expected": 2.4,
+   "tolerance": 0.05
+  }
+ },
+ {
+  "id": "MT2",
+  "category": "math",
+  "split": "test",
+  "n_predict": 256,
+  "prompt": "A product's price rises from $50 to $65. What is the percent increase? Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 30,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "MT3",
+  "category": "math",
+  "split": "test",
+  "n_predict": 256,
+  "prompt": "What is the next number in the sequence 2, 6, 12, 20, 30, ? Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 42,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "MT4",
+  "category": "math",
+  "split": "test",
+  "n_predict": 256,
+  "prompt": "Solve for x: 2^(x+1) + 2^x = 24. Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 3,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "MT5",
+  "category": "math",
+  "split": "test",
+  "n_predict": 224,
+  "prompt": "$1000 is invested at 10% annual compound interest for 2 years. How much total interest is earned in dollars? Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 210,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "CD1",
+  "category": "code",
+  "split": "dev",
+  "n_predict": 400,
+  "prompt": "Fix the Go function below so it returns the sum 1+2+...+n. Return ONLY the corrected function in a Go code block.\n```go\nfunc SumTo(n int) int {\n\ts := 0\n\tfor i := 1; i < n; i++ {\n\t\ts += i\n\t}\n\treturn s\n}\n```",
+  "verifier": {
+   "kind": "go_test",
+   "function": "SumTo",
+   "go_test_src": "package main\n\nimport \"testing\"\n\nfunc TestSumTo(t *testing.T) {\n\tcases := map[int]int{0: 0, 1: 1, 4: 10, 10: 55, 100: 5050}\n\tfor n, want := range cases {\n\t\tif got := SumTo(n); got != want {\n\t\t\tt.Errorf(\"SumTo(%d) = %d, want %d\", n, got, want)\n\t\t}\n\t}\n}\n"
+  }
+ },
+ {
+  "id": "CD2",
+  "category": "code",
+  "split": "dev",
+  "n_predict": 400,
+  "prompt": "Fix the Go function below so SafeDiv(a, b) returns a/b and an error when b == 0. Return ONLY the corrected function (you may import errors) in a Go code block.\n```go\nfunc SafeDiv(a, b int) (int, error) {\n\tif a == 0 {\n\t\treturn 0, errors.New(\"division by zero\")\n\t}\n\treturn a / b, nil\n}\n```",
+  "verifier": {
+   "kind": "go_test",
+   "function": "SafeDiv",
+   "go_test_src": "package main\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestSafeDiv(t *testing.T) {\n\tif v, err := SafeDiv(6, 3); v != 2 || err != nil {\n\t\tt.Errorf(\"SafeDiv(6,3) = %d, %v\", v, err)\n\t}\n\tif _, err := SafeDiv(6, 0); err == nil {\n\t\tt.Errorf(\"SafeDiv(6,0) expected error\")\n\t}\n\tif v, err := SafeDiv(-9, 3); v != -3 || err != nil {\n\t\tt.Errorf(\"SafeDiv(-9,3) = %d, %v\", v, err)\n\t}\n\t_ = errors.New\n}\n"
+  }
+ },
+ {
+  "id": "CD3",
+  "category": "code",
+  "split": "dev",
+  "n_predict": 400,
+  "prompt": "Fix the Go function below so Clone returns a NEW slice that does not share memory with the input. Return ONLY the corrected function in a Go code block.\n```go\nfunc Clone(s []int) []int {\n\treturn s\n}\n```",
+  "verifier": {
+   "kind": "go_test",
+   "function": "Clone",
+   "go_test_src": "package main\n\nimport \"testing\"\n\nfunc TestClone(t *testing.T) {\n\torig := []int{1, 2, 3}\n\tc := Clone(orig)\n\tc[0] = 99\n\tif orig[0] != 1 {\n\t\tt.Errorf(\"Clone shares memory: orig[0] = %d after modifying clone\", orig[0])\n\t}\n\tif len(c) != 3 || c[1] != 2 || c[2] != 3 {\n\t\tt.Errorf(\"Clone values wrong: %v\", c)\n\t}\n}\n"
+  }
+ },
+ {
+  "id": "CD4",
+  "category": "code",
+  "split": "dev",
+  "n_predict": 400,
+  "prompt": "Fix the Go function below so JoinWords joins the words with commas, e.g. [\"a\",\"b\",\"c\"] -> \"a,b,c\". Return ONLY the corrected function in a Go code block.\n```go\nfunc JoinWords(ws []string) string {\n\ts := \"\"\n\tfor _, w := range ws {\n\t\ts = w\n\t}\n\treturn s\n}\n```",
+  "verifier": {
+   "kind": "go_test",
+   "function": "JoinWords",
+   "go_test_src": "package main\n\nimport (\n\t\"reflect\"\n\t\"testing\"\n)\n\nfunc TestJoinWords(t *testing.T) {\n\tcases := []struct {\n\t\tin   []string\n\t\twant string\n\t}{\n\t\t{[]string{\"a\", \"b\", \"c\"}, \"a,b,c\"},\n\t\t{[]string{\"x\"}, \"x\"},\n\t\t{[]string{}, \"\"},\n\t}\n\tfor _, c := range cases {\n\t\tif got := JoinWords(c.in); got != c.want {\n\t\t\tt.Errorf(\"JoinWords(%v) = %q, want %q\", c.in, got, c.want)\n\t\t}\n\t}\n\t_ = reflect.DeepEqual\n}\n"
+  }
+ },
+ {
+  "id": "CT1",
+  "category": "code",
+  "split": "dev",
+  "n_predict": 400,
+  "prompt": "Fix the Rust function below so sum_to(n) returns 1+2+...+n. Return ONLY the corrected function in a Rust code block.\n```rust\nfn sum_to(n: i32) -> i32 {\n    let mut s = 0;\n    for i in 1..n {\n        s += i;\n    }\n    s\n}\n```",
+  "verifier": {
+   "kind": "rust_test",
+   "function": "sum_to",
+   "rust_test_src": "#[cfg(test)]\nmod tests {\n    include!(\"solution_body.rs\");\n    #[test]\n    fn t() {\n        assert_eq!(sum_to(0), 0);\n        assert_eq!(sum_to(1), 1);\n        assert_eq!(sum_to(4), 10);\n        assert_eq!(sum_to(10), 55);\n    }\n}\n"
+  }
+ },
+ {
+  "id": "CT2",
+  "category": "code",
+  "split": "test",
+  "n_predict": 400,
+  "prompt": "Fix the Rust function below so second_largest returns the SECOND largest value in a slice of distinct integers. Return ONLY the corrected function in a Rust code block.\n```rust\nfn second_largest(v: &[i32]) -> i32 {\n    let mut m = v[0];\n    for i in 1..v.len() {\n        if v[i] > m {\n            m = v[i];\n        }\n    }\n    m\n}\n```",
+  "verifier": {
+   "kind": "rust_test",
+   "function": "second_largest",
+   "rust_test_src": "#[cfg(test)]\nmod tests {\n    include!(\"solution_body.rs\");\n    #[test]\n    fn t() {\n        assert_eq!(second_largest(&[3, 7, 2, 9]), 7);\n        assert_eq!(second_largest(&[10, 20, 30]), 20);\n        assert_eq!(second_largest(&[-1, -5, -3]), -3);\n    }\n}\n"
+  }
+ },
+ {
+  "id": "CT3",
+  "category": "code",
+  "split": "test",
+  "n_predict": 400,
+  "prompt": "Fix the Rust function below so avg returns the average of all elements as an integer division. Return ONLY the corrected function in a Rust code block.\n```rust\nfn avg(v: &[i32]) -> i32 {\n    (v[0] + v[v.len()]) / 2\n}\n```",
+  "verifier": {
+   "kind": "rust_test",
+   "function": "avg",
+   "rust_test_src": "#[cfg(test)]\nmod tests {\n    include!(\"solution_body.rs\");\n    #[test]\n    fn t() {\n        assert_eq!(avg(&[2, 4, 6]), 4);\n        assert_eq!(avg(&[1, 2]), 1);\n        assert_eq!(avg(&[7]), 7);\n        assert_eq!(avg(&[1, 1, 1, 1]), 1);\n    }\n}\n"
+  }
+ },
+ {
+  "id": "CC1",
+  "category": "code",
+  "split": "test",
+  "n_predict": 400,
+  "prompt": "Fix the C++ function below so sum_to(n) returns 1+2+...+n. Return ONLY the corrected function in a C++ code block.\n```cpp\nint sum_to(int n) {\n    int s = 0;\n    for (int i = 1; i < n; i++) s += i;\n    return s;\n}\n```",
+  "verifier": {
+   "kind": "cpp_test",
+   "function": "sum_to",
+   "cpp_test_src": "#include \"solution.hpp\"\n#include <cassert>\n#include <cstdio>\nint main() {\n    assert(sum_to(0) == 0);\n    assert(sum_to(1) == 1);\n    assert(sum_to(4) == 10);\n    assert(sum_to(10) == 55);\n    printf(\"OK\\n\");\n    return 0;\n}\n"
+  }
+ },
+ {
+  "id": "CC2",
+  "category": "code",
+  "split": "test",
+  "n_predict": 400,
+  "prompt": "Fix the C++ function below so max_of returns the maximum of an array of n integers, even when all values are negative. Return ONLY the corrected function in a C++ code block.\n```cpp\nint max_of(const int a[], int n) {\n    int m = 0;\n    for (int i = 0; i < n; i++)\n        if (a[i] > m) m = a[i];\n    return m;\n}\n```",
+  "verifier": {
+   "kind": "cpp_test",
+   "function": "max_of",
+   "cpp_test_src": "#include \"solution.hpp\"\n#include <cassert>\n#include <cstdio>\nint main() {\n    int a[] = {-5, -2, -9};\n    assert(max_of(a, 3) == -2);\n    int b[] = {1, 2, 3};\n    assert(max_of(b, 3) == 3);\n    printf(\"OK\\n\");\n    return 0;\n}\n"
+  }
+ },
+ {
+  "id": "CC3",
+  "category": "code",
+  "split": "test",
+  "n_predict": 400,
+  "prompt": "Fix the C++ function below so count_vowels counts a, e, i, o, u (case-insensitive). Return ONLY the corrected function in a C++ code block.\n```cpp\nint count_vowels(const std::string s) {\n    int c = 0;\n    for (char ch : s)\n        if (ch=='a'||ch=='e'||ch=='i'||ch=='o') c++;\n    return c;\n}\n```",
+  "verifier": {
+   "kind": "cpp_test",
+   "function": "count_vowels",
+   "cpp_test_src": "#include \"solution.hpp\"\n#include <cassert>\n#include <cstdio>\n#include <string>\nint main() {\n    assert(count_vowels(\"beautiful\") == 5);\n    assert(count_vowels(\"AEIOU bcd\") == 5);\n    assert(count_vowels(\"xyz\") == 0);\n    printf(\"OK\\n\");\n    return 0;\n}\n"
+  }
+ },
+ {
+  "id": "RD1",
+  "category": "reasoning",
+  "split": "dev",
+  "n_predict": 128,
+  "prompt": "On an island, knights always tell the truth and knaves always lie. A says: \"At least one of us is a knave.\" Is B a knave? Reply with only TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "true"
+  }
+ },
+ {
+  "id": "RD2",
+  "category": "reasoning",
+  "split": "dev",
+  "n_predict": 128,
+  "prompt": "S1: All attendees are under 30. S2: At least one attendee is over 30. Do S1 and S2 contradict each other (cannot both be true)? Reply with only TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "true"
+  }
+ },
+ {
+  "id": "RD3",
+  "category": "reasoning",
+  "split": "dev",
+  "n_predict": 160,
+  "prompt": "Four people sit in a row of seats numbered 1-4. Alice sits in seat 1. Bob sits adjacent to Alice. Carol is not adjacent to Bob. Dave takes the remaining seat. Is Dave in seat 3? Reply with only TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "true"
+  }
+ },
+ {
+  "id": "RD4",
+  "category": "reasoning",
+  "split": "dev",
+  "n_predict": 128,
+  "prompt": "If it rains, the match is canceled. If the match is canceled, a refund is issued. A refund was issued. Therefore the match was definitely canceled. Is this deduction valid? Reply with only TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "false"
+  }
+ },
+ {
+  "id": "RD5",
+  "category": "reasoning",
+  "split": "dev",
+  "n_predict": 128,
+  "prompt": "Today is Wednesday. What day of the week is 3 days before the day after tomorrow? Reply with only the day name.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "Tuesday"
+  }
+ },
+ {
+  "id": "RT1",
+  "category": "reasoning",
+  "split": "test",
+  "n_predict": 160,
+  "prompt": "Knights always tell the truth, knaves always lie. A says: \"B is a knight.\" B says: \"A and I are of different types.\" Are both A and B knaves? Reply with only TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "true"
+  }
+ },
+ {
+  "id": "RT2",
+  "category": "reasoning",
+  "split": "test",
+  "n_predict": 160,
+  "prompt": "Race results: A finished before B. C finished after B. D finished before A but after E. Who finished last? Reply with only the letter.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "C"
+  }
+ },
+ {
+  "id": "RT3",
+  "category": "reasoning",
+  "split": "test",
+  "n_predict": 128,
+  "prompt": "All bloops are razzies. No razzies are lazzies. Is the statement \"Some lazzies are bloops\" TRUE or FALSE? Reply with only TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "false"
+  }
+ },
+ {
+  "id": "RT4",
+  "category": "reasoning",
+  "split": "test",
+  "n_predict": 160,
+  "prompt": "A, B, C have distinct positive integer ages summing to 11. A = B + 1 and C = 2*A. What is C's age? Reply with only the number.",
+  "verifier": {
+   "kind": "number",
+   "expected": 6,
+   "tolerance": 0.5
+  }
+ },
+ {
+  "id": "RT5",
+  "category": "reasoning",
+  "split": "test",
+  "n_predict": 160,
+  "prompt": "Exactly one of P, Q, R is true. If P then Q. If Q then R. R is false. Is P true? Reply with only TRUE or FALSE.",
+  "verifier": {
+   "kind": "true_false",
+   "expected": "false"
+  }
+ },
+ {
+  "id": "ID1",
+  "category": "instruction",
+  "split": "dev",
+  "n_predict": 160,
+  "prompt": "Output a single JSON object with EXACTLY these keys and nothing else: \"name\" (string), \"age\" (integer between 20 and 40 inclusive), \"city\" (one of \"Taipei\", \"Tokyo\", \"Seoul\"), \"active\" (boolean). No text before or after the JSON.",
+  "verifier": {
+   "kind": "json_schema",
+   "keys": [
+    "name",
+    "age",
+    "city",
+    "active"
+   ],
+   "exact_keys": true,
+   "ranges": {
+    "age": [
+     20,
+     40
+    ]
+   },
+   "enums": {
+    "city": [
+     "Taipei",
+     "Tokyo",
+     "Seoul"
+    ]
+   }
+  }
+ },
+ {
+  "id": "ID2",
+  "category": "instruction",
+  "split": "dev",
+  "n_predict": 96,
+  "prompt": "Reply with exactly 5 words about the sea. Use no punctuation at all. No other text.",
+  "verifier": {
+   "kind": "word_count",
+   "words": 5,
+   "no_punctuation": true
+  }
+ },
+ {
+  "id": "ID3",
+  "category": "instruction",
+  "split": "dev",
+  "n_predict": 192,
+  "prompt": "Output a Markdown table with exactly 2 columns named \"fruit\" and \"color\", and exactly 3 data rows. Include the header row and the separator row. No other text.",
+  "verifier": {
+   "kind": "markdown_table",
+   "columns": 2,
+   "data_rows": 3
+  }
+ },
+ {
+  "id": "ID4",
+  "category": "instruction",
+  "split": "dev",
+  "n_predict": 160,
+  "prompt": "Call the tool \"search\" with arguments {\"query\": <string>, \"limit\": <integer 1-10>} by outputting a single JSON object {\"tool\": \"search\", \"arguments\": {...}}. No other text.",
+  "verifier": {
+   "kind": "json_schema",
+   "keys": [
+    "tool",
+    "arguments"
+   ],
+   "exact_keys": true,
+   "enums": {
+    "tool": [
+     "search"
+    ]
+   }
+  }
+ },
+ {
+  "id": "ID5",
+  "category": "instruction",
+  "split": "dev",
+  "n_predict": 96,
+  "prompt": "Line 1: the word \"quantum\" spelled backwards. Line 2: the number of letters in \"quantum\" as a single digit. Exactly two lines, nothing else.",
+  "verifier": {
+   "kind": "two_line",
+   "lines": [
+    "mutnauq",
+    "7"
+   ]
+  }
+ },
+ {
+  "id": "IT1",
+  "category": "instruction",
+  "split": "test",
+  "n_predict": 64,
+  "prompt": "Output only the Greek letter alpha (α) and nothing else. No words, no punctuation.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "α"
+  }
+ },
+ {
+  "id": "IT2",
+  "category": "instruction",
+  "split": "test",
+  "n_predict": 128,
+  "prompt": "Output a CSV with header line \"name,age\" followed by exactly 3 data rows using the pairs Alice/10, Bob/20, Carol/30 in that order. No other text.",
+  "verifier": {
+   "kind": "csv",
+   "header": [
+    "name",
+    "age"
+   ],
+   "rows": [
+    [
+     "Alice",
+     "10"
+    ],
+    [
+     "Bob",
+     "20"
+    ],
+    [
+     "Carol",
+     "30"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "IT3",
+  "category": "instruction",
+  "split": "test",
+  "n_predict": 96,
+  "prompt": "List the first 4 prime numbers below 20, in ascending order, separated by commas, no spaces, no other text.",
+  "verifier": {
+   "kind": "exact_contains",
+   "expected": "2,3,5,7"
+  }
+ },
+ {
+  "id": "IT4",
+  "category": "instruction",
+  "split": "test",
+  "n_predict": 128,
+  "prompt": "Is 97 prime? If yes output exactly {\"verdict\": \"yes\"}; if no output exactly {\"verdict\": \"no\"}. Nothing else.",
+  "verifier": {
+   "kind": "json_schema",
+   "keys": [
+    "verdict"
+   ],
+   "exact_keys": true,
+   "enums": {
+    "verdict": [
+     "yes"
+    ]
+   }
+  }
+ },
+ {
+  "id": "IT5",
+  "category": "instruction",
+  "split": "test",
+  "n_predict": 96,
+  "prompt": "Output exactly three lines: line 1 the word alpha, line 2 the word beta, line 3 the word gamma. Lowercase, nothing else.",
+  "verifier": {
+   "kind": "exact_lines",
+   "lines": [
+    "alpha",
+    "beta",
+    "gamma"
+   ]
+  }
+ }
+]

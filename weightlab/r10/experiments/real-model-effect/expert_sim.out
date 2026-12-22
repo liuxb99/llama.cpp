@@ -1,1 +1,6 @@
 reading Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf ...
+found blk.20.ffn_gate_inp.weight in Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf shape=[2048  256] type=0 (31s)
+sim(199,7)=0.5935 norms 199/7=1.04/1.12
+top3: [[199, 1.0, 1.0], [76, 0.851, 0.9], [28, 0.7192, 1.0]]
+EXPERT_SIM_DONE
+EXIT=0

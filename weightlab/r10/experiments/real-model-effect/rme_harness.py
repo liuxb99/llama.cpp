@@ -434,12 +434,20 @@ def score(q, text):
 
 # ------------------------------------------------------------- gguf edit ----
 def make_expert_transplant_payload(src_expert, dst_expert, out_path,
-                                   layer=0, tensor="ffn_gate_exps"):
+                                   layer=0, tensor="ffn_gate_exps", alpha=1.0):
     """Byte-level row transplant: copy hidden-dim row src_expert's quantized
     block bytes over row dst_expert in the target tensor. `tensor` may be a
     short name ("ffn_gate_exps", combined with layer) or a full tensor name
     ("blk.3.attn_q.weight"). Original GGUF is never modified (read-only
-    source; payload written to out_path)."""
+    source; payload written to out_path).
+
+    alpha != 1.0 enables quantization-aware MIX mode instead of a full copy:
+      F32  : new = (1-a)*dst + a*src per element (exact float arithmetic)
+      Q8_0 : dequantize both rows (per-32 scale), mix in float domain,
+             requantize with DST scale, clamp q to [-127,127]
+      IQ4_XS: not supported for mixing (4.25-bit packed); alpha must be 1.0
+    This gives graded, reversible perturbation amplitude per directive 22940."""
+    import struct
     sys.path.insert(0, GGUF_PY)
     from gguf import GGUFReader  # noqa
     if tensor.startswith("blk."):
@@ -457,6 +465,14 @@ def make_expert_transplant_payload(src_expert, dst_expert, out_path,
     raw = bytes(tensor_obj.data.tobytes())
     import numpy as np
     shape = tensor_obj.shape
+    tt = getattr(tensor_obj, "tensor_type", None)
+    ttype = getattr(tt, "name", None)
+    if ttype is None:
+        try:
+            from gguf.quants import GGMLQuantizationType
+            ttype = GGMLQuantizationType(int(tt)).name
+        except Exception:
+            ttype = str(tt)
     # TRUE LAYOUT (verified vs driver create_tensor {n_embd_, n_ff_, n_expert_}
     # and ggml-common.h block_iq4_xs static_assert == 136B for QK_K=256):
     #   stored shape [2048, 512, 256] = [n_embd, n_ff, n_expert]
@@ -473,7 +489,41 @@ def make_expert_transplant_payload(src_expert, dst_expert, out_path,
     new = bytearray(raw)
     src = raw[src_expert * row_bytes:(src_expert + 1) * row_bytes]
     assert len(src) == row_bytes
-    new[dst_expert * row_bytes:(dst_expert + 1) * row_bytes] = src
+    dst_row = raw[dst_expert * row_bytes:(dst_expert + 1) * row_bytes]
+    mix_mode = None
+    if alpha != 1.0:
+        if "F32" in ttype:
+            nf = row_bytes // 4
+            assert nf * 4 == row_bytes, "F32 row not 4-byte aligned"
+            src_f = struct.unpack(f"<{nf}f", src)
+            dst_f = struct.unpack(f"<{nf}f", dst_row)
+            mixed = tuple((1.0 - alpha) * d + alpha * s for d, s in zip(dst_f, src_f))
+            new_row = struct.pack(f"<{nf}f", *mixed)
+            mix_mode = f"F32 linear mix alpha={alpha}"
+        elif "Q8_0" in ttype:
+            n_blocks = row_bytes // 34
+            assert n_blocks * 34 == row_bytes, "Q8_0 row not 34B-block aligned"
+            out_blocks = bytearray()
+            for b in range(n_blocks):
+                sb = src[b * 34:(b + 1) * 34]
+                db = dst_row[b * 34:(b + 1) * 34]
+                s_scale = struct.unpack("<e", sb[:2])[0]
+                d_scale = struct.unpack("<e", db[:2])[0]
+                s_q = struct.unpack("<32b", sb[2:34])
+                d_q = struct.unpack("<32b", db[2:34])
+                new_q = []
+                for sq, dq in zip(s_q, d_q):
+                    v = (1.0 - alpha) * (dq * d_scale) + alpha * (sq * s_scale)
+                    q = int(round(v / d_scale)) if d_scale != 0 else 0
+                    new_q.append(max(-127, min(127, q)))
+                out_blocks += struct.pack("<e", d_scale) + struct.pack("<32b", *new_q)
+            new_row = bytes(out_blocks)
+            mix_mode = f"Q8_0 dequant-mix-requant (dst scale kept) alpha={alpha}"
+        else:
+            raise ValueError(f"alpha mixing unsupported for {ttype}; use alpha=1.0 row transplant")
+        new[dst_expert * row_bytes:(dst_expert + 1) * row_bytes] = new_row
+    else:
+        new[dst_expert * row_bytes:(dst_expert + 1) * row_bytes] = src
     with open(out_path, "wb") as f:
         f.write(bytes(new))
     if len(shape) == 3:
@@ -485,6 +535,8 @@ def make_expert_transplant_payload(src_expert, dst_expert, out_path,
                      f"({n_experts}); quantized blocks contiguous along last dim")
     return {
         "tensor": tname, "shape": [int(x) for x in shape],
+        "tensor_type": ttype, "alpha": float(alpha),
+        "mix_mode": mix_mode or ("full row copy" if alpha == 1.0 else None),
         "n_experts": n_experts, "n_rows": n_rows,
         "slice_bytes": int(row_bytes), "total_bytes": int(len(raw)),
         "slice_semantics": semantics,
@@ -543,6 +595,12 @@ def main():
     ap.add_argument("--src", type=int, default=199)
     ap.add_argument("--dst", type=int, default=7)
     ap.add_argument("--layer", type=int, default=0)
+    ap.add_argument("--alpha", type=float, default=1.0,
+                    help="mix amplitude for quantization-aware perturbation "
+                         "(1.0 = full row transplant; F32/Q8_0 only)")
+    ap.add_argument("--skip-post-apply", action="store_true",
+                    help="rollback phase: skip the post-apply re-run; apply -> "
+                         "memory.clear -> run -> compare baseline (fast residue check)")
     args = ap.parse_args()
 
     qpath = args.questions if os.path.isabs(args.questions) else os.path.join(HERE, args.questions)
@@ -568,11 +626,13 @@ def main():
     edit_info = None
     if args.phase in ("edit", "rollback"):
         slug = args.tensor.replace("blk.", "").replace(".weight", "").replace(".", "_")
+        aslug = f"_a{args.alpha:g}" if args.alpha != 1.0 else ""
         payload_path = os.path.join(HERE, "payloads",
-                                    f"rt{args.src}_to_{args.dst}_{slug}.bin")
+                                    f"rt{args.src}_to_{args.dst}_{slug}{aslug}.bin")
         edit_info = make_expert_transplant_payload(args.src, args.dst, payload_path,
                                                    layer=args.layer,
-                                                   tensor=args.tensor)
+                                                   tensor=args.tensor,
+                                                   alpha=args.alpha)
         print("edit payload: " + json.dumps({k: v for k, v in edit_info.items()
                                              if k != "payload_path"}), flush=True)
         ap_resp = session.send({"op": "weights.apply_full", "tensor": args.tensor,
@@ -590,7 +650,12 @@ def main():
         # TRUE closed loop: edit applied above -> run -> memory.clear (releases
         # COW private copies, restores original GGUF data) -> re-run -> compare
         # post-clear fingerprints/responses against baseline.
-        results_post_apply = run_questions(session, questions, "rollback_post_apply", out_dir)
+        # --skip-post-apply: fast residue check (apply -> clear -> run -> compare).
+        if args.skip_post_apply:
+            results_post_apply = []
+            meta["post_apply_skipped"] = True
+        else:
+            results_post_apply = run_questions(session, questions, "rollback_post_apply", out_dir)
         clr = session.send({"op": "memory.clear", "request_id": "rme-clear"})
         meta["memory_clear_response"] = clr
         print("memory.clear: " + json.dumps(clr)[:300], flush=True)

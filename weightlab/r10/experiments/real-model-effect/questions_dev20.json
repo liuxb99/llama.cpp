@@ -1,0 +1,265 @@
+[
+  {
+    "id": "MD1",
+    "category": "math",
+    "split": "dev",
+    "n_predict": 256,
+    "prompt": "A $200 jacket gets three successive discounts: 30% off, then 25% off the new price, then 20% off the newest price. What is the final price in dollars? Reply with only the number.",
+    "verifier": {
+      "kind": "number",
+      "expected": 84,
+      "tolerance": 0.5
+    }
+  },
+  {
+    "id": "MD2",
+    "category": "math",
+    "split": "dev",
+    "n_predict": 256,
+    "prompt": "(x+3)^2 - (x-3)^2 = 72. Find x. Reply with only the number.",
+    "verifier": {
+      "kind": "number",
+      "expected": 6,
+      "tolerance": 0.5
+    }
+  },
+  {
+    "id": "MD3",
+    "category": "math",
+    "split": "dev",
+    "n_predict": 256,
+    "prompt": "A box contains 5 red and 7 blue balls. Three balls are drawn at random without replacement. What is the expected number of red balls drawn? Reply with only the number, one decimal place allowed.",
+    "verifier": {
+      "kind": "number",
+      "expected": 1.25,
+      "tolerance": 0.01
+    }
+  },
+  {
+    "id": "MD4",
+    "category": "math",
+    "split": "dev",
+    "n_predict": 256,
+    "prompt": "Alice is twice as old as Bob. In 5 years Alice will be one and a half times as old as Bob. How old is Bob now? Reply with only the number.",
+    "verifier": {
+      "kind": "number",
+      "expected": 5,
+      "tolerance": 0.5
+    }
+  },
+  {
+    "id": "MD5",
+    "category": "math",
+    "split": "dev",
+    "n_predict": 256,
+    "prompt": "What is the remainder when 7^100 is divided by 25? Reply with only the number.",
+    "verifier": {
+      "kind": "number",
+      "expected": 1,
+      "tolerance": 0.5
+    }
+  },
+  {
+    "id": "CD1",
+    "category": "code",
+    "split": "dev",
+    "n_predict": 400,
+    "prompt": "Fix the Go function below so it returns the sum 1+2+...+n. Return ONLY the corrected function in a Go code block.\n```go\nfunc SumTo(n int) int {\n\ts := 0\n\tfor i := 1; i < n; i++ {\n\t\ts += i\n\t}\n\treturn s\n}\n```",
+    "verifier": {
+      "kind": "go_test",
+      "function": "SumTo",
+      "go_test_src": "package main\n\nimport \"testing\"\n\nfunc TestSumTo(t *testing.T) {\n\tcases := map[int]int{0: 0, 1: 1, 4: 10, 10: 55, 100: 5050}\n\tfor n, want := range cases {\n\t\tif got := SumTo(n); got != want {\n\t\t\tt.Errorf(\"SumTo(%d) = %d, want %d\", n, got, want)\n\t\t}\n\t}\n}\n"
+    }
+  },
+  {
+    "id": "CD2",
+    "category": "code",
+    "split": "dev",
+    "n_predict": 400,
+    "prompt": "Fix the Go function below so SafeDiv(a, b) returns a/b and an error when b == 0. Return ONLY the corrected function (you may import errors) in a Go code block.\n```go\nfunc SafeDiv(a, b int) (int, error) {\n\tif a == 0 {\n\t\treturn 0, errors.New(\"division by zero\")\n\t}\n\treturn a / b, nil\n}\n```",
+    "verifier": {
+      "kind": "go_test",
+      "function": "SafeDiv",
+      "go_test_src": "package main\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestSafeDiv(t *testing.T) {\n\tif v, err := SafeDiv(6, 3); v != 2 || err != nil {\n\t\tt.Errorf(\"SafeDiv(6,3) = %d, %v\", v, err)\n\t}\n\tif _, err := SafeDiv(6, 0); err == nil {\n\t\tt.Errorf(\"SafeDiv(6,0) expected error\")\n\t}\n\tif v, err := SafeDiv(-9, 3); v != -3 || err != nil {\n\t\tt.Errorf(\"SafeDiv(-9,3) = %d, %v\", v, err)\n\t}\n\t_ = errors.New\n}\n"
+    }
+  },
+  {
+    "id": "CD3",
+    "category": "code",
+    "split": "dev",
+    "n_predict": 400,
+    "prompt": "Fix the Go function below so Clone returns a NEW slice that does not share memory with the input. Return ONLY the corrected function in a Go code block.\n```go\nfunc Clone(s []int) []int {\n\treturn s\n}\n```",
+    "verifier": {
+      "kind": "go_test",
+      "function": "Clone",
+      "go_test_src": "package main\n\nimport \"testing\"\n\nfunc TestClone(t *testing.T) {\n\torig := []int{1, 2, 3}\n\tc := Clone(orig)\n\tc[0] = 99\n\tif orig[0] != 1 {\n\t\tt.Errorf(\"Clone shares memory: orig[0] = %d after modifying clone\", orig[0])\n\t}\n\tif len(c) != 3 || c[1] != 2 || c[2] != 3 {\n\t\tt.Errorf(\"Clone values wrong: %v\", c)\n\t}\n}\n"
+    }
+  },
+  {
+    "id": "CD4",
+    "category": "code",
+    "split": "dev",
+    "n_predict": 400,
+    "prompt": "Fix the Go function below so JoinWords joins the words with commas, e.g. [\"a\",\"b\",\"c\"] -> \"a,b,c\". Return ONLY the corrected function in a Go code block.\n```go\nfunc JoinWords(ws []string) string {\n\ts := \"\"\n\tfor _, w := range ws {\n\t\ts = w\n\t}\n\treturn s\n}\n```",
+    "verifier": {
+      "kind": "go_test",
+      "function": "JoinWords",
+      "go_test_src": "package main\n\nimport (\n\t\"reflect\"\n\t\"testing\"\n)\n\nfunc TestJoinWords(t *testing.T) {\n\tcases := []struct {\n\t\tin   []string\n\t\twant string\n\t}{\n\t\t{[]string{\"a\", \"b\", \"c\"}, \"a,b,c\"},\n\t\t{[]string{\"x\"}, \"x\"},\n\t\t{[]string{}, \"\"},\n\t}\n\tfor _, c := range cases {\n\t\tif got := JoinWords(c.in); got != c.want {\n\t\t\tt.Errorf(\"JoinWords(%v) = %q, want %q\", c.in, got, c.want)\n\t\t}\n\t}\n\t_ = reflect.DeepEqual\n}\n"
+    }
+  },
+  {
+    "id": "CT1",
+    "category": "code",
+    "split": "dev",
+    "n_predict": 400,
+    "prompt": "Fix the Rust function below so sum_to(n) returns 1+2+...+n. Return ONLY the corrected function in a Rust code block.\n```rust\nfn sum_to(n: i32) -> i32 {\n    let mut s = 0;\n    for i in 1..n {\n        s += i;\n    }\n    s\n}\n```",
+    "verifier": {
+      "kind": "rust_test",
+      "function": "sum_to",
+      "rust_test_src": "#[cfg(test)]\nmod tests {\n    include!(\"solution_body.rs\");\n    #[test]\n    fn t() {\n        assert_eq!(sum_to(0), 0);\n        assert_eq!(sum_to(1), 1);\n        assert_eq!(sum_to(4), 10);\n        assert_eq!(sum_to(10), 55);\n    }\n}\n"
+    }
+  },
+  {
+    "id": "RD1",
+    "category": "reasoning",
+    "split": "dev",
+    "n_predict": 128,
+    "prompt": "On an island, knights always tell the truth and knaves always lie. A says: \"At least one of us is a knave.\" Is B a knave? Reply with only TRUE or FALSE.",
+    "verifier": {
+      "kind": "true_false",
+      "expected": "true"
+    }
+  },
+  {
+    "id": "RD2",
+    "category": "reasoning",
+    "split": "dev",
+    "n_predict": 128,
+    "prompt": "S1: All attendees are under 30. S2: At least one attendee is over 30. Do S1 and S2 contradict each other (cannot both be true)? Reply with only TRUE or FALSE.",
+    "verifier": {
+      "kind": "true_false",
+      "expected": "true"
+    }
+  },
+  {
+    "id": "RD3",
+    "category": "reasoning",
+    "split": "dev",
+    "n_predict": 160,
+    "prompt": "Four people sit in a row of seats numbered 1-4. Alice sits in seat 1. Bob sits adjacent to Alice. Carol is not adjacent to Bob. Dave takes the remaining seat. Is Dave in seat 3? Reply with only TRUE or FALSE.",
+    "verifier": {
+      "kind": "true_false",
+      "expected": "true"
+    }
+  },
+  {
+    "id": "RD4",
+    "category": "reasoning",
+    "split": "dev",
+    "n_predict": 128,
+    "prompt": "If it rains, the match is canceled. If the match is canceled, a refund is issued. A refund was issued. Therefore the match was definitely canceled. Is this deduction valid? Reply with only TRUE or FALSE.",
+    "verifier": {
+      "kind": "true_false",
+      "expected": "false"
+    }
+  },
+  {
+    "id": "RD5",
+    "category": "reasoning",
+    "split": "dev",
+    "n_predict": 128,
+    "prompt": "Today is Wednesday. What day of the week is 3 days before the day after tomorrow? Reply with only the day name.",
+    "verifier": {
+      "kind": "exact_contains",
+      "expected": "Tuesday"
+    }
+  },
+  {
+    "id": "ID1",
+    "category": "instruction",
+    "split": "dev",
+    "n_predict": 160,
+    "prompt": "Output a single JSON object with EXACTLY these keys and nothing else: \"name\" (string), \"age\" (integer between 20 and 40 inclusive), \"city\" (one of \"Taipei\", \"Tokyo\", \"Seoul\"), \"active\" (boolean). No text before or after the JSON.",
+    "verifier": {
+      "kind": "json_schema",
+      "keys": [
+        "name",
+        "age",
+        "city",
+        "active"
+      ],
+      "exact_keys": true,
+      "ranges": {
+        "age": [
+          20,
+          40
+        ]
+      },
+      "enums": {
+        "city": [
+          "Taipei",
+          "Tokyo",
+          "Seoul"
+        ]
+      }
+    }
+  },
+  {
+    "id": "ID2",
+    "category": "instruction",
+    "split": "dev",
+    "n_predict": 96,
+    "prompt": "Reply with exactly 5 words about the sea. Use no punctuation at all. No other text.",
+    "verifier": {
+      "kind": "word_count",
+      "words": 5,
+      "no_punctuation": true
+    }
+  },
+  {
+    "id": "ID3",
+    "category": "instruction",
+    "split": "dev",
+    "n_predict": 192,
+    "prompt": "Output a Markdown table with exactly 2 columns named \"fruit\" and \"color\", and exactly 3 data rows. Include the header row and the separator row. No other text.",
+    "verifier": {
+      "kind": "markdown_table",
+      "columns": 2,
+      "data_rows": 3
+    }
+  },
+  {
+    "id": "ID4",
+    "category": "instruction",
+    "split": "dev",
+    "n_predict": 160,
+    "prompt": "Call the tool \"search\" with arguments {\"query\": <string>, \"limit\": <integer 1-10>} by outputting a single JSON object {\"tool\": \"search\", \"arguments\": {...}}. No other text.",
+    "verifier": {
+      "kind": "json_schema",
+      "keys": [
+        "tool",
+        "arguments"
+      ],
+      "exact_keys": true,
+      "enums": {
+        "tool": [
+          "search"
+        ]
+      }
+    }
+  },
+  {
+    "id": "ID5",
+    "category": "instruction",
+    "split": "dev",
+    "n_predict": 96,
+    "prompt": "Line 1: the word \"quantum\" spelled backwards. Line 2: the number of letters in \"quantum\" as a single digit. Exactly two lines, nothing else.",
+    "verifier": {
+      "kind": "two_line",
+      "lines": [
+        "mutnauq",
+        "7"
+      ]
+    }
+  }
+]

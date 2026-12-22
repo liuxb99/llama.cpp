@@ -140,6 +140,22 @@ def v_go_test(text, function, go_test_src):
         return False, "no Go code found in response", ""
     if f"func {function}(" not in code:
         return False, f"function {function} not found in returned code", code
+    # Verifier defect fix: prompts say "return ONLY the function", so models
+    # legitimately omit imports. Auto-inject stdlib imports for identifiers
+    # the code actually references (test standard unchanged: code must pass).
+    stdlibs = ["errors", "strings", "fmt", "sort", "math", "regexp", "strconv",
+               "bytes", "time", "unicode", "sync", "io", "os", "filepath"]
+    needed = []
+    for lib in stdlibs:
+        if re.search(rf"\b{lib}\.", code) and not re.search(rf'"{lib}"', code):
+            needed.append(lib)
+    if needed:
+        imp = "import (\n" + "".join(f'\t"{l}"\n' for l in sorted(needed)) + ")\n"
+        m = re.search(r"^package\s+\w+\s*$", code, re.M)
+        if m:
+            code = code[:m.end()] + "\n\n" + imp + code[m.end():]
+        else:
+            code = "package main\n\n" + imp + "\n" + code
     tmp = tempfile.mkdtemp(prefix="rme_go_")
     try:
         with open(os.path.join(tmp, "go.mod"), "w") as f:

@@ -79,14 +79,13 @@
     }
    }
   },
-  "rescore_note": "Offline rescore of identical responses: runtime compile failures for CC1-3 were verifier-environment flakes (empty g++ stderr under concurrent load); rescored scores are authoritative for round comparisons.",
   "summary_rescored": {
    "n": 40,
-   "correct": 26,
+   "correct": 28,
    "per_category": {
     "code": {
      "n": 10,
-     "correct": 8
+     "correct": 10
     },
     "instruction": {
      "n": 10,
@@ -101,7 +100,8 @@
      "correct": 7
     }
    }
-  }
+  },
+  "rescore_note": "Offline rescore with hardened verifiers (empty-stderr compile retry; Go stdlib import auto-injection for function-only prompts). Runtime 23/40 -> rescored authoritative."
  },
  "edit": null,
  "results": [
@@ -3694,8 +3694,8 @@
    "logits_nan": 0,
    "logits_inf": 0,
    "wall_s": 47.3452582359314,
-   "score_rescored": false,
-   "verifier_detail_rescored": "go test exit=1"
+   "score_rescored": true,
+   "verifier_detail_rescored": "go test exit=0"
   },
   {
    "id": "CD3",
@@ -4538,8 +4538,8 @@
    "logits_nan": 0,
    "logits_inf": 0,
    "wall_s": 35.91203546524048,
-   "score_rescored": false,
-   "verifier_detail_rescored": "go test exit=1"
+   "score_rescored": true,
+   "verifier_detail_rescored": "go test exit=0"
   },
   {
    "id": "CT1",

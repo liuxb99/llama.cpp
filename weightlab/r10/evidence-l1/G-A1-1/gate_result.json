@@ -14,7 +14,7 @@
         "crashes": 0,
         "driver_exit": null,
         "proc_exit_code": 0,
-        "elapsed_s": 68.0,
+        "elapsed_s": 73.4,
         "verdict": "PASS",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_cpu-safe_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_cpu-safe_1.stderr.log",
@@ -34,7 +34,7 @@
           "violation_samples": [],
           "violations": 0
         },
-        "wall_s": 68.0
+        "wall_s": 73.4
       },
       {
         "model": "toy.gguf",
@@ -46,7 +46,7 @@
         "crashes": 0,
         "driver_exit": null,
         "proc_exit_code": 0,
-        "elapsed_s": 65.7,
+        "elapsed_s": 64.4,
         "verdict": "PASS",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_extra-whole_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_extra-whole_1.stderr.log",
@@ -66,7 +66,7 @@
           "violation_samples": [],
           "violations": 0
         },
-        "wall_s": 65.7
+        "wall_s": 64.4
       },
       {
         "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
@@ -78,60 +78,54 @@
         "crashes": null,
         "driver_exit": null,
         "proc_exit_code": 3221226505,
-        "elapsed_s": 231.6,
+        "elapsed_s": 625.7,
         "verdict": "FAIL",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_cpu-safe_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_cpu-safe_1.stderr.log",
         "transcript": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_cpu-safe_1.transcript.jsonl",
         "stderr_tail": "terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n",
         "summary": {},
-        "wall_s": 231.7
+        "wall_s": 625.7
       },
       {
         "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
         "profile": "extra-whole",
         "ops": 10001,
-        "pass": 9357,
+        "pass": 9363,
         "any": 324,
-        "violations": 9,
+        "violations": 3,
         "crashes": 0,
         "driver_exit": null,
         "proc_exit_code": 1,
-        "elapsed_s": 2058.2,
+        "elapsed_s": 2034.7,
         "verdict": "FAIL",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.stderr.log",
         "transcript": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.transcript.jsonl",
-        "stderr_tail": "drvfuzz: transcript -> D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.transcript.jsonl\ndrvfuzz: FAIL ops=10001 pass=9357 any=324 violations=9 crashes=0 exit=0 verdict=FAIL\n",
+        "stderr_tail": "drvfuzz: transcript -> D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.transcript.jsonl\ndrvfuzz: FAIL ops=10001 pass=9363 any=324 violations=3 crashes=0 exit=0 verdict=FAIL\n",
         "summary": {
           "any": 324,
           "crashes": 0,
           "driver_exit_code": 0,
           "model": "D:/GGUF/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
           "ops": 10001,
-          "pass": 9357,
+          "pass": 9363,
           "profile": "extra-whole",
           "seed": 1,
           "tool": "drvfuzz",
           "verdict": "FAIL",
           "violation_samples": [
-            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 63,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"57d57c717a3769180f872905de17059113f1a1031a3d3d08c822b522094d8c0e\",\n\"t_clear\": 7.357699990272522,\n\"t_readback\": 0.00019997358322143555,\n\"t_sync\": 0.001100003719329834,\n\"t_write\": 0.00010001659393310547,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}",
-            "edge.wrong_basesha: expected ok=false got {\n\"generation\": 68,\n\"nbytes\": 150994944,\n\"note\": \"CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead\",\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"raw_readback\": false,\n\"readback_kind\": \"layout\",\n\"readback_sha\": \"3feaa83f3bfac1f628600fb6c6a8ab463b8ccf67f22359394ae3b60caa04cefa\",\n\"t_clear\": 7.718100011348724,\n\"t_readback\": 43.84569996595383,\n\"t_sync\": 0.001300036907196045,\n\"t_write\": 22.789200007915497,\n\"tainted\": false,\n\"tensor\": \"blk.28.ffn_down_exps.weight\",\n\"verify\": \"repack_layout\",\n\"version_id\": \"\"\n}",
-            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 316,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"4312f57f3cf10632bc94a627b577276cb34c51d04f85797f2a1134e543ce0670\",\n\"t_clear\": 7.927500009536743,\n\"t_readback\": 0.00019997358322143555,\n\"t_sync\": 0.001399993896484375,\n\"t_write\": 0.00010001659393310547,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}",
-            "edge.wrong_basesha: expected ok=false got {\n\"generation\": 526,\n\"nbytes\": 150994944,\n\"note\": \"CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead\",\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"raw_readback\": false,\n\"readback_kind\": \"layout\",\n\"readback_sha\": \"24e88426cbd0007a73eff7ec441a484ba301eda62ce364a9d11783b6f69d447d\",\n\"t_clear\": 7.741999983787537,\n\"t_readback\": 35.57420003414154,\n\"t_sync\": 0.001300036907196045,\n\"t_write\": 37.76910001039505,\n\"tainted\": false,\n\"tensor\": \"blk.21.ffn_down_exps.weight\",\n\"verify\": \"repack_layout\",\n\"version_id\": \"\"\n}",
-            "edge.wrong_basesha: expected ok=false got {\n\"generation\": 602,\n\"nbytes\": 150994944,\n\"note\": \"CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead\",\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"raw_readback\": false,\n\"readback_kind\": \"layout\",\n\"readback_sha\": \"0b99d678cc880be6c6c32dee53489bad617936b808b44961e0a5d8aa959058b3\",\n\"t_clear\": 7.06769996881485,\n\"t_readback\": 34.56749999523163,\n\"t_sync\": 0.0012999773025512695,\n\"t_write\": 40.47359997034073,\n\"tainted\": false,\n\"tensor\": \"blk.1.ffn_down_exps.weight\",\n\"verify\": \"repack_layout\",\n\"version_id\": \"\"\n}",
-            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 719,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"aeecef35a34cc060d157162c92f9e5622b381b528e717f85a1793d820ccf2457\",\n\"t_clear\": 7.415600001811981,\n\"t_readback\": 0.00020003318786621094,\n\"t_sync\": 0.001100003719329834,\n\"t_write\": 0.00019997358322143555,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}",
-            "edge.wrong_basesha: expected ok=false got {\n\"generation\": 1002,\n\"nbytes\": 150994944,\n\"note\": \"CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead\",\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"raw_readback\": false,\n\"readback_kind\": \"layout\",\n\"readback_sha\": \"7b718fff8bd81499b40ba5ca0c4e5ec00e2b78b3beb8c162d40162f991c07d18\",\n\"t_clear\": 9.257499992847443,\n\"t_readback\": 41.750299990177155,\n\"t_sync\": 0.001600027084350586,\n\"t_write\": 42.40620005130768,\n\"tainted\": false,\n\"tensor\": \"blk.17.ffn_down_exps.weight\",\n\"verify\": \"repack_layout\",\n\"version_id\": \"\"\n}",
-            "edge.wrong_basesha: expected ok=false got {\n\"generation\": 1086,\n\"nbytes\": 150994944,\n\"note\": \"CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead\",\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"raw_readback\": false,\n\"readback_kind\": \"layout\",\n\"readback_sha\": \"479d5c1e15b9480236cee9356b728e3d1ca74d3c67b8ef8eb3ec6b6e3cdf3931\",\n\"t_clear\": 7.202699959278107,\n\"t_readback\": 33.90649998188019,\n\"t_sync\": 0.001600027084350586,\n\"t_write\": 36.98159998655319,\n\"tainted\": false,\n\"tensor\": \"blk.14.ffn_down_exps.weight\",\n\"verify\": \"repack_layout\",\n\"version_id\": \"\"\n}",
-            "edge.wrong_basesha: expected ok=false got {\n\"generation\": 1114,\n\"nbytes\": 150994944,\n\"note\": \"CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead\",\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"raw_readback\": false,\n\"readback_kind\": \"layout\",\n\"readback_sha\": \"19725fca5c0390cefc863d55f7262281fa5ae59d603a58873ccd3afa2e478edb\",\n\"t_clear\": 7.1358999609947205,\n\"t_readback\": 34.32409995794296,\n\"t_sync\": 0.001399993896484375,\n\"t_write\": 21.43349999189377,\n\"tainted\": false,\n\"tensor\": \"blk.14.ffn_down_exps.weight\",\n\"verify\": \"repack_layout\",\n\"version_id\": \"\"\n}"
+            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 63,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"57d57c717a3769180f872905de17059113f1a1031a3d3d08c822b522094d8c0e\",\n\"t_clear\": 8.175300002098083,\n\"t_readback\": 0.000299990177154541,\n\"t_sync\": 0.001699984073638916,\n\"t_write\": 0.00019997358322143555,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}",
+            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 315,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"4312f57f3cf10632bc94a627b577276cb34c51d04f85797f2a1134e543ce0670\",\n\"t_clear\": 6.953500032424927,\n\"t_readback\": 0.00019997358322143555,\n\"t_sync\": 0.001100003719329834,\n\"t_write\": 0.00010001659393310547,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}",
+            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 716,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"aeecef35a34cc060d157162c92f9e5622b381b528e717f85a1793d820ccf2457\",\n\"t_clear\": 7.087999999523163,\n\"t_readback\": 0.00019997358322143555,\n\"t_sync\": 0.001000046730041504,\n\"t_write\": 0.00010001659393310547,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}"
           ],
-          "violations": 9
+          "violations": 3
         },
-        "wall_s": 2058.2
+        "wall_s": 2034.8
       }
     ]
   },
-  "generated_utc": "2026-12-22T04:21:05Z",
+  "generated_utc": "2026-12-22T05:22:46Z",
   "host": {
     "machine": "DESKTOP-O87PJNR",
     "user": "cyliu99",

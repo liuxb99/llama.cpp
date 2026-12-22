@@ -1,17 +1,49 @@
 {
   "gate_id": "G-R-2",
   "verdict": "FAIL",
-  "notes": "two consecutive clean builds (rmdir between) of D:/AI-llama-cpp/llama-wl-r10-driver/build-r10-r2: build_exit=1/1; build_hash1=None; build_hash2=None; equal=False; fork_commit==HEAD(8ffda3a03): False; caps accuracy vs GGUF parser: n/a; build_hash = sha256('wl-driver r10 |'+git_sha+' | '+build_flags) per wl_driver.cpp:1389. env: ODA live CPU build (msys64 gcc, -j3).",
+  "notes": "two consecutive clean builds (rmdir between) of D:/AI-llama-cpp/llama-wl-r10-driver/build-r10-r2: build_exit=1/1; build_hash1=None; build_hash2=None; equal=False; fork_commit==HEAD(dcd96ad95): False; caps accuracy vs GGUF parser: n/a; build_hash = sha256('wl-driver r10 |'+git_sha+' | '+build_flags) per wl_driver.cpp:1389. env: ODA live CPU build (msys64 gcc, -j3).",
   "results": {
-    "git_sha": "8ffda3a037fa868ff18bd141bafcdd0d03f36c09",
+    "git_sha": "dcd96ad952fc5d75198f9fed9f155cd7d01d3ad1",
     "build1": {
       "configure_exit": 1,
       "build_exit": 1,
       "configure_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_r_2\\configure_build1.log",
       "build_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_r_2\\build_build1.log",
       "configure_s": 1.8,
-      "build_s": 0.0,
-      "rmdir_s": 0.1,
+      "build_s": 0.1,
+      "rmdir_s": 0.0,
+      "configure_attempts": [
+        {
+          "attempt": 1,
+          "rc": 1,
+          "s": 12.5
+        },
+        {
+          "attempt": 2,
+          "rc": 1,
+          "s": 1.7
+        },
+        {
+          "attempt": 3,
+          "rc": 1,
+          "s": 1.6
+        },
+        {
+          "attempt": 4,
+          "rc": 1,
+          "s": 1.6
+        },
+        {
+          "attempt": 5,
+          "rc": 1,
+          "s": 1.7
+        },
+        {
+          "attempt": 6,
+          "rc": 1,
+          "s": 1.8
+        }
+      ],
       "binary_exists": false
     },
     "build2": {
@@ -19,9 +51,41 @@
       "build_exit": 1,
       "configure_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_r_2\\configure_build2.log",
       "build_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_r_2\\build_build2.log",
-      "configure_s": 1.7,
+      "configure_s": 2.2,
       "build_s": 0.0,
       "rmdir_s": 0.0,
+      "configure_attempts": [
+        {
+          "attempt": 1,
+          "rc": 1,
+          "s": 1.7
+        },
+        {
+          "attempt": 2,
+          "rc": 1,
+          "s": 1.5
+        },
+        {
+          "attempt": 3,
+          "rc": 1,
+          "s": 1.7
+        },
+        {
+          "attempt": 4,
+          "rc": 1,
+          "s": 1.7
+        },
+        {
+          "attempt": 5,
+          "rc": 1,
+          "s": 1.4
+        },
+        {
+          "attempt": 6,
+          "rc": 1,
+          "s": 2.2
+        }
+      ],
       "binary_exists": false
     },
     "build_hash1": null,
@@ -29,7 +93,7 @@
     "build_hash_equal": false,
     "fork_commit_equal_sha": false
   },
-  "generated_utc": "2026-12-22T04:05:21Z",
+  "generated_utc": "2026-12-22T06:38:44Z",
   "host": {
     "machine": "DESKTOP-O87PJNR",
     "user": "cyliu99",

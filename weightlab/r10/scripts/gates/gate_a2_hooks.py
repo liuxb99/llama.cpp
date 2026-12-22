@@ -48,7 +48,7 @@ def tok_sha(s: WlSession, n: int = N_TOK) -> str:
 
 def tensor_sha(s: WlSession, name: str) -> str:
     caps = s.send({"op": "weights.caps"})
-    ent = next((c for c in caps.get("tensors", []) if c.get("name") == name), None)
+    ent = next((c for c in caps.get("tensors", []) if c.get("tensor") == name), None)
     assert ent, f"{name} not in caps"
     r = s.send({"op": "weights.read",
                    "extents": [{"tensor": name, "mem_offset": 0, "size": ent["nbytes"]}]})

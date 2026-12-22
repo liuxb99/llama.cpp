@@ -106,5 +106,140 @@
   "nan_inf": [],
   "residue_spotcheck_pass": true,
   "wall_total_s": 967.9
+ },
+ {
+  "cat": "attention",
+  "alpha": 0.5,
+  "tensor": "blk.19.attn_q.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "37395a6fb654587e6f3cd6326346a152dbcb672c4c9087d730f7970c353ba448",
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+  "tensor_type": "Q8_0",
+  "correct_rescored": 24,
+  "n": 40,
+  "improved": [
+   "ID1"
+  ],
+  "regressed": [
+   "CT2",
+   "CC1",
+   "CC2",
+   "CC3",
+   "RD5"
+  ],
+  "net": -4,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 1012.8
+ },
+ {
+  "cat": "attention",
+  "alpha": 1.0,
+  "tensor": "blk.19.attn_q.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "15b543babadb2c48b6402a51774a9e4610bbee0c04b8b1247de5780f4c57b6f3",
+  "mix_mode": "full row copy",
+  "tensor_type": "Q8_0",
+  "correct_rescored": 23,
+  "n": 40,
+  "improved": [
+   "ID1"
+  ],
+  "regressed": [
+   "MD5",
+   "CC1",
+   "CC2",
+   "CC3",
+   "RD5",
+   "RT1"
+  ],
+  "net": -5,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 983.3
+ },
+ {
+  "cat": "shared",
+  "alpha": 0.25,
+  "tensor": "blk.20.ffn_gate_shexp.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "2627d5e96d737f89829d993ddd14bf05b8521614274c7db6117a334bcd9305dd",
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+  "tensor_type": "Q8_0",
+  "correct_rescored": 20,
+  "n": 40,
+  "improved": [
+   "ID4"
+  ],
+  "regressed": [
+   "MD5",
+   "MT1",
+   "CD4",
+   "CT2",
+   "CC1",
+   "CC2",
+   "CC3",
+   "RD2",
+   "RT1"
+  ],
+  "net": -8,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 1029.0
+ },
+ {
+  "cat": "shared",
+  "alpha": 0.5,
+  "tensor": "blk.20.ffn_gate_shexp.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "ab60cbf3437f2d656e780063fb5496010f6cbcd2dec526227ee597e8e8a9ecae",
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+  "tensor_type": "Q8_0",
+  "correct_rescored": 24,
+  "n": 40,
+  "improved": [
+   "ID1"
+  ],
+  "regressed": [
+   "MD5",
+   "CT2",
+   "CC1",
+   "CC2",
+   "CC3"
+  ],
+  "net": -4,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 1112.4
+ },
+ {
+  "cat": "shared",
+  "alpha": 1.0,
+  "tensor": "blk.20.ffn_gate_shexp.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "aee21a7af2967463b8174a7960b8c86e40eaacb43e31bb605496cd30213dfd94",
+  "mix_mode": "full row copy",
+  "tensor_type": "Q8_0",
+  "correct_rescored": 24,
+  "n": 40,
+  "improved": [
+   "ID1"
+  ],
+  "regressed": [
+   "CD4",
+   "CT2",
+   "CC1",
+   "CC2",
+   "CC3"
+  ],
+  "net": -4,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 998.0
  }
 ]

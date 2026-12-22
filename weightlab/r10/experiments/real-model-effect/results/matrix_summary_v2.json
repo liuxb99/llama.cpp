@@ -1,0 +1,707 @@
+{
+ "baseline_rescored": 28,
+ "baseline_file": "baseline40_rescored.json",
+ "harness_fix": "_tool_env() prepends C:\\msys64\\ucrt64\\bin (git-bundle DLL shadow repair)",
+ "variants": [
+  {
+   "file": "edit_matrix_attention_a0.25",
+   "edit": {
+    "tensor": "blk.19.attn_q.weight",
+    "shape": [
+     2048,
+     8192
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.25,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+    "n_experts": 8192,
+    "n_rows": 2048,
+    "slice_bytes": 8704,
+    "total_bytes": 17825792,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (8192); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "f9ce8548eb71e170c16a079cf3206414b568ad7405064ff90b685584f1011d41",
+    "orig_dst_sha256": "221cab4a3acdeac735566301b7989a744a6a3a2f16c8074c69eddad39b9b8707",
+    "payload_sha256": "8497692d2eb3e2f5733747158b4623f166ad94659076f37d63c21264c33267f5",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_attention_rt199to7_a0.25.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 25,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "CD4",
+    "CT2",
+    "IT3"
+   ],
+   "net": -3,
+   "wall_s": 1.4
+  },
+  {
+   "file": "edit_matrix_attention_a0.25_v2",
+   "edit": {
+    "tensor": "blk.19.attn_q.weight",
+    "shape": [
+     2048,
+     8192
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.25,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+    "n_experts": 8192,
+    "n_rows": 2048,
+    "slice_bytes": 8704,
+    "total_bytes": 17825792,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (8192); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "f9ce8548eb71e170c16a079cf3206414b568ad7405064ff90b685584f1011d41",
+    "orig_dst_sha256": "221cab4a3acdeac735566301b7989a744a6a3a2f16c8074c69eddad39b9b8707",
+    "payload_sha256": "8497692d2eb3e2f5733747158b4623f166ad94659076f37d63c21264c33267f5",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_attention_rt199to7_a0.25.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 25,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "CD4",
+    "CT2",
+    "IT3"
+   ],
+   "net": -3,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_attention_a0.5",
+   "edit": {
+    "tensor": "blk.19.attn_q.weight",
+    "shape": [
+     2048,
+     8192
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.5,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+    "n_experts": 8192,
+    "n_rows": 2048,
+    "slice_bytes": 8704,
+    "total_bytes": 17825792,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (8192); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "f9ce8548eb71e170c16a079cf3206414b568ad7405064ff90b685584f1011d41",
+    "orig_dst_sha256": "221cab4a3acdeac735566301b7989a744a6a3a2f16c8074c69eddad39b9b8707",
+    "payload_sha256": "37395a6fb654587e6f3cd6326346a152dbcb672c4c9087d730f7970c353ba448",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_attention_rt199to7_a0.5.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "CT2",
+    "RD5"
+   ],
+   "net": -1,
+   "wall_s": 1.5
+  },
+  {
+   "file": "edit_matrix_attention_a0.5_v2",
+   "edit": {
+    "tensor": "blk.19.attn_q.weight",
+    "shape": [
+     2048,
+     8192
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.5,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+    "n_experts": 8192,
+    "n_rows": 2048,
+    "slice_bytes": 8704,
+    "total_bytes": 17825792,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (8192); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "f9ce8548eb71e170c16a079cf3206414b568ad7405064ff90b685584f1011d41",
+    "orig_dst_sha256": "221cab4a3acdeac735566301b7989a744a6a3a2f16c8074c69eddad39b9b8707",
+    "payload_sha256": "37395a6fb654587e6f3cd6326346a152dbcb672c4c9087d730f7970c353ba448",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_attention_rt199to7_a0.5.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "CT2",
+    "RD5"
+   ],
+   "net": -1,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_attention_a1",
+   "edit": {
+    "tensor": "blk.19.attn_q.weight",
+    "shape": [
+     2048,
+     8192
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 1.0,
+    "mix_mode": "full row copy",
+    "n_experts": 8192,
+    "n_rows": 2048,
+    "slice_bytes": 8704,
+    "total_bytes": 17825792,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (8192); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "f9ce8548eb71e170c16a079cf3206414b568ad7405064ff90b685584f1011d41",
+    "orig_dst_sha256": "221cab4a3acdeac735566301b7989a744a6a3a2f16c8074c69eddad39b9b8707",
+    "payload_sha256": "15b543babadb2c48b6402a51774a9e4610bbee0c04b8b1247de5780f4c57b6f3",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_attention_rt199to7_a1.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 26,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "RD5",
+    "RT1"
+   ],
+   "net": -2,
+   "wall_s": 1.6
+  },
+  {
+   "file": "edit_matrix_attention_a1_v2",
+   "edit": {
+    "tensor": "blk.19.attn_q.weight",
+    "shape": [
+     2048,
+     8192
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 1.0,
+    "mix_mode": "full row copy",
+    "n_experts": 8192,
+    "n_rows": 2048,
+    "slice_bytes": 8704,
+    "total_bytes": 17825792,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (8192); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "f9ce8548eb71e170c16a079cf3206414b568ad7405064ff90b685584f1011d41",
+    "orig_dst_sha256": "221cab4a3acdeac735566301b7989a744a6a3a2f16c8074c69eddad39b9b8707",
+    "payload_sha256": "15b543babadb2c48b6402a51774a9e4610bbee0c04b8b1247de5780f4c57b6f3",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_attention_rt199to7_a1.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 26,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "RD5",
+    "RT1"
+   ],
+   "net": -2,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_router_a0.25",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_inp.weight",
+    "shape": [
+     2048,
+     256
+    ],
+    "tensor_type": "F32",
+    "alpha": 0.25,
+    "mix_mode": "F32 linear mix alpha=0.25",
+    "n_experts": 256,
+    "n_rows": 2048,
+    "slice_bytes": 1024,
+    "total_bytes": 2097152,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (256); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "913c6c6ef66af6535b47a2139b9826c38526cf369c02cef70b4536a3faf71d1a",
+    "orig_dst_sha256": "1794cf8551f20e680518ab2bec1d670efa894e983dec368122d511c6e288b50d",
+    "payload_sha256": "95178aade411cf6a3f53060c77e922e805f8eab597f740ef3e9ad09de9ac4fda",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_router_rt199to7_a0.25.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 25,
+   "n": 40,
+   "improved": [],
+   "regressed": [
+    "MD5",
+    "MT1",
+    "IT4"
+   ],
+   "net": -3,
+   "wall_s": 1.6
+  },
+  {
+   "file": "edit_matrix_router_a0.25_v2",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_inp.weight",
+    "shape": [
+     2048,
+     256
+    ],
+    "tensor_type": "F32",
+    "alpha": 0.25,
+    "mix_mode": "F32 linear mix alpha=0.25",
+    "n_experts": 256,
+    "n_rows": 2048,
+    "slice_bytes": 1024,
+    "total_bytes": 2097152,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (256); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "913c6c6ef66af6535b47a2139b9826c38526cf369c02cef70b4536a3faf71d1a",
+    "orig_dst_sha256": "1794cf8551f20e680518ab2bec1d670efa894e983dec368122d511c6e288b50d",
+    "payload_sha256": "95178aade411cf6a3f53060c77e922e805f8eab597f740ef3e9ad09de9ac4fda",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_router_rt199to7_a0.25.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 25,
+   "n": 40,
+   "improved": [],
+   "regressed": [
+    "MD5",
+    "MT1",
+    "IT4"
+   ],
+   "net": -3,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_router_a0.5",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_inp.weight",
+    "shape": [
+     2048,
+     256
+    ],
+    "tensor_type": "F32",
+    "alpha": 0.5,
+    "mix_mode": "F32 linear mix alpha=0.5",
+    "n_experts": 256,
+    "n_rows": 2048,
+    "slice_bytes": 1024,
+    "total_bytes": 2097152,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (256); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "913c6c6ef66af6535b47a2139b9826c38526cf369c02cef70b4536a3faf71d1a",
+    "orig_dst_sha256": "1794cf8551f20e680518ab2bec1d670efa894e983dec368122d511c6e288b50d",
+    "payload_sha256": "aee1ccd8d8d9330f2f80d80f02694f0e08fd87f33975598ebcb8d5b2936d91d8",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_router_rt199to7_a0.5.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "CD4"
+   ],
+   "net": -1,
+   "wall_s": 1.4
+  },
+  {
+   "file": "edit_matrix_router_a0.5_v2",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_inp.weight",
+    "shape": [
+     2048,
+     256
+    ],
+    "tensor_type": "F32",
+    "alpha": 0.5,
+    "mix_mode": "F32 linear mix alpha=0.5",
+    "n_experts": 256,
+    "n_rows": 2048,
+    "slice_bytes": 1024,
+    "total_bytes": 2097152,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (256); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "913c6c6ef66af6535b47a2139b9826c38526cf369c02cef70b4536a3faf71d1a",
+    "orig_dst_sha256": "1794cf8551f20e680518ab2bec1d670efa894e983dec368122d511c6e288b50d",
+    "payload_sha256": "aee1ccd8d8d9330f2f80d80f02694f0e08fd87f33975598ebcb8d5b2936d91d8",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_router_rt199to7_a0.5.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "CD4"
+   ],
+   "net": -1,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_router_a1",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_inp.weight",
+    "shape": [
+     2048,
+     256
+    ],
+    "tensor_type": "F32",
+    "alpha": 1.0,
+    "mix_mode": "full row copy",
+    "n_experts": 256,
+    "n_rows": 2048,
+    "slice_bytes": 1024,
+    "total_bytes": 2097152,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (256); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "913c6c6ef66af6535b47a2139b9826c38526cf369c02cef70b4536a3faf71d1a",
+    "orig_dst_sha256": "1794cf8551f20e680518ab2bec1d670efa894e983dec368122d511c6e288b50d",
+    "payload_sha256": "dc3473f2e7bf4ccbbc158a807bcb842c0428234d900d5080c8a88df60e7236d0",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_router_rt199to7_a1.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 26,
+   "n": 40,
+   "improved": [
+    "ID1",
+    "ID4"
+   ],
+   "regressed": [
+    "MD5",
+    "MT1",
+    "CD4",
+    "CT2"
+   ],
+   "net": -2,
+   "wall_s": 1.5
+  },
+  {
+   "file": "edit_matrix_router_a1_v2",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_inp.weight",
+    "shape": [
+     2048,
+     256
+    ],
+    "tensor_type": "F32",
+    "alpha": 1.0,
+    "mix_mode": "full row copy",
+    "n_experts": 256,
+    "n_rows": 2048,
+    "slice_bytes": 1024,
+    "total_bytes": 2097152,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (256); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "913c6c6ef66af6535b47a2139b9826c38526cf369c02cef70b4536a3faf71d1a",
+    "orig_dst_sha256": "1794cf8551f20e680518ab2bec1d670efa894e983dec368122d511c6e288b50d",
+    "payload_sha256": "dc3473f2e7bf4ccbbc158a807bcb842c0428234d900d5080c8a88df60e7236d0",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_router_rt199to7_a1.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 26,
+   "n": 40,
+   "improved": [
+    "ID1",
+    "ID4"
+   ],
+   "regressed": [
+    "MD5",
+    "MT1",
+    "CD4",
+    "CT2"
+   ],
+   "net": -2,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_shared_a0.25",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_shexp.weight",
+    "shape": [
+     2048,
+     512
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.25,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+    "n_experts": 512,
+    "n_rows": 2048,
+    "slice_bytes": 544,
+    "total_bytes": 1114112,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (512); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "eefeb43e087888ee5d8814618032550209876411f608a277c1933243d44a92be",
+    "orig_dst_sha256": "64f1f2573de6a6bd7c7af01d3d6b93151ef2fd2663746203a2109c8199c60cee",
+    "payload_sha256": "2627d5e96d737f89829d993ddd14bf05b8521614274c7db6117a334bcd9305dd",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_shared_rt199to7_a0.25.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 23,
+   "n": 40,
+   "improved": [
+    "ID4"
+   ],
+   "regressed": [
+    "MD5",
+    "MT1",
+    "CD4",
+    "CT2",
+    "RD2",
+    "RT1"
+   ],
+   "net": -5,
+   "wall_s": 1.4
+  },
+  {
+   "file": "edit_matrix_shared_a0.25_v2",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_shexp.weight",
+    "shape": [
+     2048,
+     512
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.25,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+    "n_experts": 512,
+    "n_rows": 2048,
+    "slice_bytes": 544,
+    "total_bytes": 1114112,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (512); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "eefeb43e087888ee5d8814618032550209876411f608a277c1933243d44a92be",
+    "orig_dst_sha256": "64f1f2573de6a6bd7c7af01d3d6b93151ef2fd2663746203a2109c8199c60cee",
+    "payload_sha256": "2627d5e96d737f89829d993ddd14bf05b8521614274c7db6117a334bcd9305dd",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_shared_rt199to7_a0.25.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 23,
+   "n": 40,
+   "improved": [
+    "ID4"
+   ],
+   "regressed": [
+    "MD5",
+    "MT1",
+    "CD4",
+    "CT2",
+    "RD2",
+    "RT1"
+   ],
+   "net": -5,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_shared_a0.5",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_shexp.weight",
+    "shape": [
+     2048,
+     512
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.5,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+    "n_experts": 512,
+    "n_rows": 2048,
+    "slice_bytes": 544,
+    "total_bytes": 1114112,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (512); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "eefeb43e087888ee5d8814618032550209876411f608a277c1933243d44a92be",
+    "orig_dst_sha256": "64f1f2573de6a6bd7c7af01d3d6b93151ef2fd2663746203a2109c8199c60cee",
+    "payload_sha256": "ab60cbf3437f2d656e780063fb5496010f6cbcd2dec526227ee597e8e8a9ecae",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_shared_rt199to7_a0.5.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "CT2"
+   ],
+   "net": -1,
+   "wall_s": 1.5
+  },
+  {
+   "file": "edit_matrix_shared_a0.5_v2",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_shexp.weight",
+    "shape": [
+     2048,
+     512
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 0.5,
+    "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+    "n_experts": 512,
+    "n_rows": 2048,
+    "slice_bytes": 544,
+    "total_bytes": 1114112,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (512); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "eefeb43e087888ee5d8814618032550209876411f608a277c1933243d44a92be",
+    "orig_dst_sha256": "64f1f2573de6a6bd7c7af01d3d6b93151ef2fd2663746203a2109c8199c60cee",
+    "payload_sha256": "ab60cbf3437f2d656e780063fb5496010f6cbcd2dec526227ee597e8e8a9ecae",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_shared_rt199to7_a0.5.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "MD5",
+    "CT2"
+   ],
+   "net": -1,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_matrix_shared_a1",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_shexp.weight",
+    "shape": [
+     2048,
+     512
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 1.0,
+    "mix_mode": "full row copy",
+    "n_experts": 512,
+    "n_rows": 2048,
+    "slice_bytes": 544,
+    "total_bytes": 1114112,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (512); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "eefeb43e087888ee5d8814618032550209876411f608a277c1933243d44a92be",
+    "orig_dst_sha256": "64f1f2573de6a6bd7c7af01d3d6b93151ef2fd2663746203a2109c8199c60cee",
+    "payload_sha256": "aee21a7af2967463b8174a7960b8c86e40eaacb43e31bb605496cd30213dfd94",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_shared_rt199to7_a1.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "CD4",
+    "CT2"
+   ],
+   "net": -1,
+   "wall_s": 1.7
+  },
+  {
+   "file": "edit_matrix_shared_a1_v2",
+   "edit": {
+    "tensor": "blk.20.ffn_gate_shexp.weight",
+    "shape": [
+     2048,
+     512
+    ],
+    "tensor_type": "Q8_0",
+    "alpha": 1.0,
+    "mix_mode": "full row copy",
+    "n_experts": 512,
+    "n_rows": 2048,
+    "slice_bytes": 544,
+    "total_bytes": 1114112,
+    "slice_semantics": "contiguous row of n_embd (2048) across full output dim (512); quantized blocks contiguous along last dim",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "eefeb43e087888ee5d8814618032550209876411f608a277c1933243d44a92be",
+    "orig_dst_sha256": "64f1f2573de6a6bd7c7af01d3d6b93151ef2fd2663746203a2109c8199c60cee",
+    "payload_sha256": "aee21a7af2967463b8174a7960b8c86e40eaacb43e31bb605496cd30213dfd94",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\mx_shared_rt199to7_a1.bin"
+   },
+   "rescored_count": 0,
+   "correct_rescored_v2": 27,
+   "n": 40,
+   "improved": [
+    "ID1"
+   ],
+   "regressed": [
+    "CD4",
+    "CT2"
+   ],
+   "net": -1,
+   "wall_s": 0.0
+  },
+  {
+   "file": "edit_r1_expert",
+   "edit": {
+    "tensor": "blk.0.ffn_gate_exps.weight",
+    "shape": [
+     2048,
+     512,
+     256
+    ],
+    "n_experts": 256,
+    "n_rows": 2048,
+    "slice_bytes": 69632,
+    "total_bytes": 142606336,
+    "slice_semantics": "contiguous row of n_embd across all experts (IQ4_XS blocks 136B along expert dim; single expert is strided, not byte-contiguous)",
+    "src_row": 199,
+    "dst_row": 7,
+    "src_sha256": "efa5683f5c702e432c485cc8139a1cb4fc067a37a859f4faa886e2fcd9edb11c",
+    "orig_dst_sha256": "a1a5e550482f68453c2de2b3eeba771643ec05a7d709e1fa043c8285811a50b2",
+    "payload_sha256": "3bca575d0ff61783e53abffc17f0e26520e00b9cd9bcfbe219a3e6248d645beb",
+    "payload_path": "D:\\AI-llama-cpp\\llama-wl-r10-effect\\weightlab\\r10\\experiments\\real-model-effect\\payloads\\rt199_to_7_0_ffn_gate_exps.bin"
+   },
+   "rescored_count": 3,
+   "correct_rescored_v2": 24,
+   "n": 40,
+   "improved": [],
+   "regressed": [
+    "MD5",
+    "CD2",
+    "CD4",
+    "CT2"
+   ],
+   "net": -4,
+   "wall_s": 1.5
+  }
+ ]
+}

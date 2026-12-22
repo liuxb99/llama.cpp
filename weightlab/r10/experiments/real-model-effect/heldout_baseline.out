@@ -1,0 +1,23 @@
+driver ready in 11.6s build=9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d
+[baseline] HM1 score=True detail=expected 816 appears as standalone number gen=256 fp=02cddb5fcc32 (33s)
+[baseline] HM2 score=True detail=expected 150 appears as standalone number gen=256 fp=d0d2df0743b1 (31s)
+[baseline] HM3 score=False detail=expected 30 not found as standalone number gen=256 fp=b9420a8d90fc (28s)
+[baseline] HM4 score=True detail=expected 20 appears as standalone number gen=256 fp=eb3990b988b3 (28s)
+[baseline] HM5 score=True detail=expected 96 appears as standalone number gen=256 fp=0155cf8978a2 (28s)
+[baseline] HR1 score=False detail=no true/false token found gen=None fp=None (23s)
+[baseline] HR2 score=True detail=standalone token 'B' found gen=160 fp=5d954f523c1c (20s)
+[baseline] HR3 score=True detail=expected 5 appears as standalone number gen=160 fp=d0b5917d29ea (24s)
+[baseline] HR4 score=False detail=expected 3 not found as standalone number gen=160 fp=87e4137de19e (22s)
+[baseline] HR5 score=False detail='paradoxical' not found gen=160 fp=a19f0f377fc4 (22s)
+[baseline] HC1 score=True detail=rust test exit=0 gen=400 fp=ea8ac59a02b0 (53s)
+[baseline] HC2 score=True detail=go test exit=0 gen=400 fp=7acda44a1221 (52s)
+[baseline] HC3 score=False detail=g++ compile failed rc=1:  gen=400 fp=5bfaedb3d561 (56s)
+[baseline] HC4 score=True detail=go test exit=0 gen=400 fp=e35bcb24b6ef (56s)
+[baseline] HC5 score=True detail=rust test exit=0 gen=400 fp=3dfbbb41cbfc (49s)
+[baseline] HI1 score=False detail=non-empty lines 12 != 3 gen=160 fp=758664bd8d05 (20s)
+[baseline] HI2 score=False detail=word count 129 != 12 gen=160 fp=a58d5add6fa5 (29s)
+[baseline] HI3 score=True detail=schema OK gen=160 fp=79f74408ccb3 (24s)
+[baseline] HI4 score=True detail=normalized 'Russia' found gen=160 fp=f446bf987d27 (21s)
+[baseline] HI5 score=True detail=normalized 'entropy' found gen=160 fp=dd5da2cd04a1 (24s)
+
+SUMMARY baseline: 13/20 correct -> results/heldout_baseline.json

@@ -1,0 +1,16 @@
+router     a=0.0  F32                    slice=1024B (47s)
+router     a=0.25 F32                    slice=1024B (38s)
+router     a=0.5  F32                    slice=1024B (41s)
+router     a=1.0  F32                    slice=1024B (42s)
+attention  a=0.0  Q8_0                   slice=8704B (44s)
+attention  a=0.25 Q8_0                   slice=8704B (45s)
+attention  a=0.5  Q8_0                   slice=8704B (42s)
+attention  a=1.0  Q8_0                   slice=8704B (41s)
+shared     a=0.0  Q8_0                   slice=544B (45s)
+shared     a=0.25 Q8_0                   slice=544B (37s)
+shared     a=0.5  Q8_0                   slice=544B (44s)
+shared     a=1.0  Q8_0                   slice=544B (39s)
+REVERSIBILITY router: a=0->orig_dst True | a=1->orig_src True
+REVERSIBILITY attention: a=0->orig_dst True | a=1->orig_src True
+REVERSIBILITY shared: a=0->orig_dst True | a=1->orig_src True
+MIX_VALIDATION_DONE

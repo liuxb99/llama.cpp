@@ -1,0 +1,7 @@
+reading Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf ...
+  found blk.20.ffn_gate_inp.weight in Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf (33s)
+Traceback (most recent call last):
+  File "D:\AI-llama-cpp\llama-wl-r10-effect\weightlab\r10\experiments\real-model-effect\row_similarity.py", line 41, in <module>
+    data = np.asarray(t.parts[0]).astype(np.float32)  # F32 router / dequant Q8 handled below
+                      ^^^^^^^
+AttributeError: 'ReaderTensor' object has no attribute 'parts'

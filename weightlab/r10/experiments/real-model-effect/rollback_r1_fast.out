@@ -1,0 +1,25 @@
+driver ready in 35.8s build=9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d
+edit payload: {"tensor": "blk.0.ffn_gate_exps.weight", "shape": [2048, 512, 256], "tensor_type": "IQ4_XS", "alpha": 1.0, "mix_mode": "full row copy", "n_experts": 256, "n_rows": 2048, "slice_bytes": 69632, "total_bytes": 142606336, "slice_semantics": "contiguous row of n_embd across all experts (IQ4_XS blocks 136B along expert dim; single expert is strided, not byte-contiguous)", "src_row": 199, "dst_row": 7, "src_sha256": "efa5683f5c702e432c485cc8139a1cb4fc067a37a859f4faa886e2fcd9edb11c", "orig_dst_sha256": "a1a5e550482f68453c2de2b3eeba771643ec05a7d709e1fa043c8285811a50b2", "payload_sha256": "3bca575d0ff61783e53abffc17f0e26520e00b9cd9bcfbe219a3e6248d645beb"}
+apply_full: {"generation": 1, "nbytes": 142606336, "ok": true, "op": "weights.apply_full", "readback_sha": "3bca575d0ff61783e53abffc17f0e26520e00b9cd9bcfbe219a3e6248d645beb", "request_id": "rme-apply", "t_clear": 10.689099967479706, "t_readback": 41.93800002336502, "t_sync": 0.0018999576568603516, "t_write": 8.435699999332428, "tainted": false, "tensor": "blk.0.ffn_gate_exps.weight", "verify": "output_only", 
+memory.clear: {"clears_total": 2, "ok": true, "op": "memory.clear", "priv_released": 1, "priv_total_bytes": 0, "request_id": "rme-clear", "t_clear": 11.72630000114441}
+[rollback_post_clear] MD1 score=False detail=expected 84 not found as standalone number gen=256 fp=76bfa11e2f46 (66s)
+[rollback_post_clear] MD2 score=True detail=expected 6 appears as standalone number gen=256 fp=6de2ff0a884b (29s)
+[rollback_post_clear] MD3 score=False detail=no number within tol 0.01 of 1.25 gen=256 fp=dc0e0327ab0a (26s)
+[rollback_post_clear] MD4 score=True detail=expected 5 appears as standalone number gen=256 fp=e01e86a12e20 (21s)
+[rollback_post_clear] MD5 score=True detail=expected 1 appears as standalone number gen=256 fp=d730915342d0 (19s)
+[rollback_post_clear] CD1 score=True detail=go test exit=0 gen=400 fp=0e75d265a0b4 (44s)
+[rollback_post_clear] CD2 score=True detail=go test exit=0 gen=400 fp=f24a31fdb588 (48s)
+[rollback_post_clear] CD3 score=True detail=go test exit=0 gen=400 fp=5885bffe3bf3 (38s)
+[rollback_post_clear] CD4 score=True detail=go test exit=0 gen=400 fp=80b45132b0af (36s)
+[rollback_post_clear] CT1 score=True detail=rust test exit=0 gen=400 fp=0f96d75e3fa3 (34s)
+[rollback_post_clear] RD1 score=True detail=first token 'true' vs expected 'true' gen=128 fp=0d316d4ac39e (12s)
+[rollback_post_clear] RD2 score=True detail=first token 'true' vs expected 'true' gen=128 fp=7d8ab095395e (12s)
+[rollback_post_clear] RD3 score=False detail=no true/false token found gen=160 fp=5df92f8c7715 (14s)
+[rollback_post_clear] RD4 score=True detail=first token 'false' vs expected 'false' gen=128 fp=20e9443381d0 (13s)
+[rollback_post_clear] RD5 score=True detail=normalized 'Tuesday' found gen=128 fp=8b223b5d01a0 (11s)
+[rollback_post_clear] ID1 score=False detail=no JSON object found gen=160 fp=55ceb02ef75a (16s)
+[rollback_post_clear] ID2 score=False detail=word count 64 != 5 gen=96 fp=1958680e7b84 (9s)
+[rollback_post_clear] ID3 score=False detail=pipe-lines 10 != 5 (header+sep+data) gen=192 fp=d7bb918382ed (18s)
+[rollback_post_clear] ID4 score=False detail=no JSON object found gen=160 fp=ea59b3288861 (15s)
+[rollback_post_clear] ID5 score=False detail=non-empty lines 12 != 2 gen=96 fp=6e0681656a44 (10s)
+ROLLBACK: 20/20 fingerprints match baseline -> results/rollback_r1_fast.json

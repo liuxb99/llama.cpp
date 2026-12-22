@@ -1,0 +1,59 @@
+{
+ "router": {
+  "tensor": "blk.0.ffn_gate_inp.weight",
+  "shape": [
+   2048,
+   256
+  ],
+  "n_experts": 256,
+  "n_rows": 2048,
+  "slice_bytes": 1024,
+  "total_bytes": 2097152,
+  "slice_semantics": "contiguous row of n_embd (2048) across full output dim (256); quantized blocks contiguous along last dim",
+  "src_row": 199,
+  "dst_row": 7,
+  "src_sha256": "81d4b7b9353ac0edd7041d6c6d554c57bc96b658d415cbe59138c167c25160d3",
+  "orig_dst_sha256": "847abbbf560375a8f3e558d7f0f76a5765992f50aec656f2f2ad7d6c14f705fb",
+  "payload_sha256": "cbd31ccd4571a8c35f25a8a943605dba34882ed8b32740dbbb91af12aea09a3b",
+  "label": "router",
+  "payload_path": "payloads\\rt199to7_0_ffn_gate_inp.bin"
+ },
+ "attention": {
+  "tensor": "blk.3.attn_q.weight",
+  "shape": [
+   2048,
+   8192
+  ],
+  "n_experts": 8192,
+  "n_rows": 2048,
+  "slice_bytes": 8704,
+  "total_bytes": 17825792,
+  "slice_semantics": "contiguous row of n_embd (2048) across full output dim (8192); quantized blocks contiguous along last dim",
+  "src_row": 199,
+  "dst_row": 7,
+  "src_sha256": "e1ed9c73ca5b250c22b28f1cff7c0282d8f77fb09c8aeffaa65f7004a0f3b91e",
+  "orig_dst_sha256": "8f9f365464091cf21494e13a9db6d4fe5abbede5e518519c7f67e3eadcfa3ade",
+  "payload_sha256": "2a0cf726fc622da2444a846ee19346f0b3965f5f55ac899b96830d9aa6cfbad1",
+  "label": "attention",
+  "payload_path": "payloads\\rt199to7_3_attn_q.bin"
+ },
+ "shared": {
+  "tensor": "blk.0.ffn_gate_shexp.weight",
+  "shape": [
+   2048,
+   512
+  ],
+  "n_experts": 512,
+  "n_rows": 2048,
+  "slice_bytes": 544,
+  "total_bytes": 1114112,
+  "slice_semantics": "contiguous row of n_embd (2048) across full output dim (512); quantized blocks contiguous along last dim",
+  "src_row": 199,
+  "dst_row": 7,
+  "src_sha256": "b4be70bfef991599c5f207358bb218db2685109b8a13735d5acf01c49f29764f",
+  "orig_dst_sha256": "0d999b7e247b0150e96f7e1482599208559af146f5ca4df44442d9151d3592e9",
+  "payload_sha256": "a0255b0bb01a3cb1983eb3fb0b005b326bafeca9af7ac363516e7c8e04e874f5",
+  "label": "shared",
+  "payload_path": "payloads\\rt199to7_0_ffn_gate_shexp.bin"
+ }
+}

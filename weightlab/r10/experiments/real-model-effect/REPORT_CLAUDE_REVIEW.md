@@ -1,6 +1,6 @@
 # WeightLab R10 Real-Effect Report — Qwen4-35B-A3B weight surgery on real GGUF inference
 
-**Status: MATRIX COMPLETE — verdict FAIL (no variant beats baseline); G-A6-2 MTP fix VERIFIED — post-patch L4 gate: 114/126 causally visible, 12 functionally absorbed (PROBE12 census complete, §5e); G-A1-1 clean re-run PASS; G-R-2 gate formula fixed, rerun in progress.**
+**Status: MATRIX COMPLETE — verdict FAIL (no variant beats baseline); G-A6-2 MTP fix VERIFIED — post-patch L4 gate: 114/126 causally visible, 12 functionally absorbed (PROBE12 census complete, §5e); G-A1-1 clean re-run PASS; G-R-2 PASS after gate-script formula fix — 122/122 caps exact, reproducible build hash.**
 **Machine:** O87 (DESKTOP-O87PJNR), i7-13700HX, 32GB RAM, CPU-only inference (ngl=0, 8 threads).
 **Branch:** `weightlab/r10-real-effect` @ liuxb99/llama.cpp. Worktree `D:/AI-llama-cpp/llama-wl-r10-effect`.
 
@@ -155,7 +155,7 @@ Router blk.20.ffn_gate_inp.weight, correct expert-major indexing (gguf-py .data 
 - G-R-2 run7: FAIL — cmake compiler-test flake under load (gcc fine standalone; 6/6 attempts failed while matrix+holdout saturated RAM).
 - G-R-2 rerun #1: gate-script crash — caps schema mismatch (driver protocol v2 emits `tensor`/`ne`/`dtype`/`nbytes`; gate expected different keys). Patched: key normalization + `or {}` fallback.
 - G-R-2 rerun #2: FAIL — 122/122 caps mismatches. Root cause: **gate-script formula bug, not driver bytes** — expected-bytes formula `ceil(n_el/ts)*ts` computes an element count, not a byte count. Corrected formula `(dims[0]//block_elems)*type_size*prod(dims[1:])` validated 0 mismatches/122 against Go-dumper ground truth on toy GGUF; applied to `gate_r2.py` (caps_accuracy). Shape check also relaxed from strict dim-list equality to element-count equality — hc_*_norm tensors have a legitimate reshape (file `[1024]` vs driver `ne=[256,4]`; same 1024 elements, same nbytes).
-- G-R-2 rerun #3b: in progress (two consecutive clean builds, ~25 min). Verdict pending.
+- G-R-2 rerun #3b (2026-12-22): **PASS** — two consecutive clean builds (rmdir between), build_exit=0/0, build_hash1==build_hash2=2f638278…3b113; caps_accuracy 122/122 exact (names_equal=True, 0 mismatches, exact=True) after the formula fix. G-R-2 cleared.
 - G-A1-1 run8: FAIL — Qwen4×cpu-safe leg died at op ~1839/10000 with 0xC0000409 (fastfail) after 673s, stderr empty. Same leg PASSED in run7. Prime suspect: memory pressure (593MB free during run).
 - G-A1-1 clean re-run (post-matrix, low load): **PASS — all 4 legs** (toy cpu-safe/extra-whole + real-GGUF cpu-safe/extra-whole): 10001 ops each, 0 violations, 0 crashes; real legs 9287/9366 pass. Memory-pressure attribution accepted per §8 item 4 (clean low-load re-run verifies). Evidence: driver worktree `evidence-l1/G-A1-1/gate_result.json`.
 

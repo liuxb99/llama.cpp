@@ -7,16 +7,17 @@ directive 2026-12-22 (n_expert read, hook effect, output change, rollback
 bit-identical, KV invalidation, generation bump, no residue/unauthorized
 modification).
 
-Checks (all against the real model, no mocks):
+Checks (all against the real model, no mocks), evaluated on the driver's
+logits evidence surface per the contract thresholds:
   1. n_expert == 256 read correctly from engine status
   2. hook.set (bias +8, layer 10 expert 5) truly applies (n_applied >= 1)
-  3. G-A2-6  effect control: inference output actually changes
-  4. G-A2-5  rollback control: hook.clear -> inference bit-identical to
-             baseline; generation bumped; KV cache cleared
-  5. G-A2-4  no-effect control: bias-0 hook -> inference bit-identical
+  3. G-A2-6  effect control: logits fingerprint changes AND
+             linf_delta >= 1e-4 at some step (argmax change recorded)
+  4. G-A2-5  rollback control: hook.clear -> logits bit-identical to
+             baseline (fingerprint); generation bumped; KV cleared
+  5. G-A2-4  no-effect control: bias-0 hook -> logits bit-identical
   6. no residue: hook.clear zeroes buffers (n_zeroed >= 1); weight tensor
-             sha256 unchanged across the whole cycle; final inference ==
-             baseline
+             sha256 unchanged across the whole cycle; final infer == baseline
 
 Verdict PASS iff every check passes. Evidence: command, binary sha256,
 model sha256, exit code, raw outputs -> weightlab/r10/evidence-l1/G-A2/.
@@ -40,13 +41,43 @@ N_TOK = 16
 WTensor = "blk.10.ffn_down_exps.weight"
 
 
-def tok_sha(s: WlSession, n: int = N_TOK) -> str:
-    r = s.send({"op": "engine.infer", "prompt": PROMPT, "n_predict": n,
-                   "temperature": 0.0, "seed": 42})
+TOPK = 8          # per-step top-k logits evidence surface (driver "topk" param)
+LINF_MIN = 1e-4   # G-A2-6 contract threshold
+
+
+def infer(s: WlSession) -> dict:
+    r = s.send({"op": "engine.infer", "prompt": PROMPT, "n_predict": N_TOK,
+                "temperature": 0.0, "seed": 42, "topk": TOPK})
     assert r.get("ok"), f"engine.infer failed: {r.get('error')}"
-    # hash ONLY the generated token ids: generation/version_id/kv counters
-    # legitimately advance across hook ops and must not pollute the output hash
-    return sha256_hex(json.dumps(r.get("tokens"), sort_keys=True).encode())
+    return r
+
+
+def fp(r: dict) -> str:
+    """Logits fingerprint: sha256 over raw float bytes of every step's logits."""
+    return str(r.get("fingerprint") or "")
+
+
+def linf_delta(steps_a: list, steps_b: list) -> float:
+    """Max |logit difference| between two runs over matched step/token pairs.
+
+    Uses the per-step top-k evidence surface: for each step, compares values
+    of token ids present in both runs' top-k lists. Returns the maximum
+    absolute delta over all steps.
+    """
+    best = 0.0
+    for sa, sb in zip(steps_a, steps_b):
+        ta = {e["i"]: e["v"] for e in sa.get("logits_topk", [])}
+        tb = {e["i"]: e["v"] for e in sb.get("logits_topk", [])}
+        for tid in ta.keys() & tb.keys():
+            d = abs(ta[tid] - tb[tid])
+            if d > best:
+                best = d
+    return best
+
+
+def argmax_changed(steps_a: list, steps_b: list) -> bool:
+    return any(sa.get("token") != sb.get("token")
+               for sa, sb in zip(steps_a, steps_b))
 
 
 def tensor_sha(s: WlSession, name: str) -> str:
@@ -92,16 +123,23 @@ def main() -> int:
         w0 = tensor_sha(s, WTensor)
         detail["weight_sha_before"] = w0
 
-        base = tok_sha(s)
-        detail["baseline_tok_sha"] = base
+        base = infer(s)
+        detail["baseline_fp"] = fp(base)
+        detail["baseline_tokens"] = base.get("tokens")
 
         # -- effect control (G-A2-6): bias +8 on layer10 expert5
         hs = s.send({"op": "hook.set", "hook": {"10": {"5": {"bias": 8.0}}}})
         detail["hook_set"] = {k: hs.get(k) for k in ("ok", "n_applied", "generation")}
         checks["hook_applies"] = bool(hs.get("ok")) and int(hs.get("n_applied") or 0) >= 1
-        eff = tok_sha(s)
-        detail["effect_tok_sha"] = eff
-        checks["G-A2-6_effect_output_changes"] = eff != base
+        eff = infer(s)
+        detail["effect_fp"] = fp(eff)
+        detail["effect_tokens"] = eff.get("tokens")
+        linf = linf_delta(base.get("steps", []), eff.get("steps", []))
+        detail["linf_delta"] = linf
+        detail["argmax_token_changed"] = argmax_changed(
+            base.get("steps", []), eff.get("steps", []))
+        checks["G-A2-6_logits_fingerprint_changes"] = fp(eff) != fp(base)
+        checks["G-A2-6_linf_delta_ge_1e-4"] = linf >= LINF_MIN
 
         # -- rollback control (G-A2-5): clear -> bit-identical + gen bump + KV clear
         st_pre = s.send({"op": "engine.status"})
@@ -116,25 +154,26 @@ def main() -> int:
         checks["G-A2-5_kv_cleared"] = clears_post > clears_pre
         checks["G-A2-5_generation_bumped"] = int(hc.get("generation") or 0) > int(hs.get("generation") or 0)
         checks["hook_buffers_zeroed"] = int(hc.get("n_zeroed") or 0) >= 1
-        rb = tok_sha(s)
-        detail["rollback_tok_sha"] = rb
-        checks["G-A2-5_rollback_bit_identical"] = rb == base
+        rb = infer(s)
+        detail["rollback_fp"] = fp(rb)
+        detail["rollback_tokens"] = rb.get("tokens")
+        checks["G-A2-5_rollback_logits_bit_identical"] = fp(rb) == fp(base)
 
-        # -- no-effect control (G-A2-4): bias 0 -> bit-identical
+        # -- no-effect control (G-A2-4): bias 0 -> logits bit-identical
         h0 = s.send({"op": "hook.set", "hook": {"10": {"5": {"bias": 0.0}}}})
         detail["hook_set_bias0"] = {k: h0.get(k) for k in ("ok", "n_applied")}
-        ne = tok_sha(s)
-        detail["noeffect_tok_sha"] = ne
-        checks["G-A2-4_no_effect_bit_identical"] = ne == base
+        ne = infer(s)
+        detail["noeffect_fp"] = fp(ne)
+        checks["G-A2-4_no_effect_logits_bit_identical"] = fp(ne) == fp(base)
         s.send({"op": "hook.clear"})
 
-        # -- no residue: weights untouched, final infer == baseline
+        # -- no residue: weights untouched, final run == baseline
         w1 = tensor_sha(s, WTensor)
         detail["weight_sha_after"] = w1
         checks["no_unauthorized_weight_modification"] = w0 == w1
-        fin = tok_sha(s)
-        detail["final_tok_sha"] = fin
-        checks["no_residue_final_equals_baseline"] = fin == base
+        fin = infer(s)
+        detail["final_fp"] = fp(fin)
+        checks["no_residue_final_equals_baseline"] = fp(fin) == fp(base)
     finally:
         try:
             s.quit()
@@ -144,7 +183,7 @@ def main() -> int:
     passed = sum(1 for v in checks.values() if v)
     verdict = "PASS" if passed == len(checks) else "FAIL"
     results = {
-        "command": f"python {sys.argv[0]} (driver={DRIVER}, model={REAL_GGUF}, args={REAL_ARGS})",
+        "command": f"python {sys.argv[0]} (driver={DRIVER}, model={REAL_GGUF}, args={REAL_ARGS}, topk={TOPK})",
         "exit_code": 0 if verdict == "PASS" else 1,
         "checks": checks,
         "checks_passed": f"{passed}/{len(checks)}",

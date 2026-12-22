@@ -59,20 +59,26 @@ def clean_build(tag, sha, rd):
            f"-DWL_DRIVER_GIT_SHA={sha}"]
     log_cfg = rd / f"configure_{tag}.log"
     log_build = rd / f"build_{tag}.log"
-    # TryCompile under gcc can flake on this host (Defender/IO contention);
-    # retry configure up to 3x with a 5s pause. Acceptance criteria unchanged:
-    # the build must still succeed from a clean tree.
+    # TryCompile under gcc can flake on this host (Defender/IO contention;
+    # observed to persist for minutes while a real-model session runs).
+    # Retry configure up to 6x with escalating backoff (5,10,15,20,25s).
+    # Acceptance criteria unchanged: the build must still succeed from a
+    # clean tree; retries only absorb transient host contention.
     rc = -1
     cfg_s = 0.0
-    for attempt in range(3):
+    attempts = []
+    for attempt in range(6):
         t0 = time.time()
-        with open(log_cfg, "w", encoding="utf-8") as f:
+        with open(log_cfg, "w" if attempt == 0 else "a", encoding="utf-8") as f:
+            f.write(f"\n===== GATE_R2 ATTEMPT {attempt+1}/6 =====\n")
             rc = subprocess.run(cfg, stdout=f, stderr=subprocess.STDOUT,
                                 cwd=REPO, timeout=1800).returncode
-        cfg_s = round(time.time() - t0, 1)
+        el = round(time.time() - t0, 1)
+        cfg_s = el
+        attempts.append({"attempt": attempt + 1, "rc": rc, "s": el})
         if rc == 0:
             break
-        time.sleep(5)
+        time.sleep(5 * (attempt + 1))
     t0 = time.time()
     with open(log_build, "w", encoding="utf-8") as f:
         rb = subprocess.run([NINJA, "-C", BUILD, "-j", "3"],
@@ -82,6 +88,7 @@ def clean_build(tag, sha, rd):
     return {"configure_exit": rc, "build_exit": rb,
             "configure_log": str(log_cfg), "build_log": str(log_build),
             "configure_s": cfg_s, "build_s": build_s, "rmdir_s": rm_s,
+            "configure_attempts": attempts,
             "binary_exists": Path(DRIVER).exists()}
 
 

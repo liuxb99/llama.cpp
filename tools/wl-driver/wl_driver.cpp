@@ -2,7 +2,7 @@
 //
 // Single-file CPU driver implementing the R9 ops over stdin/stdout JSONL:
 //   weights.caps / weights.read / weights.apply / weights.apply_full /
-//   hook.set / lora.load / memory.clear / engine.status / engine.infer
+//   hook.set / hook.clear / lora.load / memory.clear / engine.status / engine.infer
 //   (+ quit). engine.infer (R9 Agent C / P1) runs a deterministic greedy
 //   (or seeded-temperature) generation over a prompt, returning per-step
 //   logits fingerprints, KV high-water marks and timings.
@@ -23,6 +23,10 @@
 
 #include "ggml.h"
 #include "ggml-backend.h"
+// R10 G-A1-3 fix: full definition of struct ggml_backend_buffer (with the
+// iface member) lives in this internal header; ggml-backend.h only forward
+// declares it. Needed to probe get_tensor == nullptr on CPU_REPACK buffers.
+#include "ggml-backend-impl.h"
 #include "gguf.h"
 
 #include <nlohmann/json.hpp>
@@ -365,6 +369,7 @@ struct Driver {
     std::string load_mode_str = "none";
     bool use_mmap = false;
     int  gpu_layers = 0;                // R9 Agent C / P6: partial offload depth
+    int  n_expert = 0;                 // R10 L2: experts per MoE layer (model metadata)
 
     int  generation = 0;
     std::string version_id;
@@ -708,6 +713,40 @@ static int64_t private_total_mib(const Driver & d) {
     return int64_t(total / (1024 * 1024));
 }
 
+// R10 G-A3-5 fix (2026-12-22): byte-exact ledger sum. The MiB-truncated field
+// rounds sub-MiB private copies to 0, which made the gate's exact-delta check
+// and 5% self-vs-OS comparison meaningless for small tensors.
+static int64_t private_total_bytes(const Driver & d) {
+    size_t total = 0;
+    for (const auto & kv : d.disc.tensors) total += kv.second.priv_size;
+    return int64_t(total);
+}
+
+// R10 G-A1-3 fix (2026-12-22): CPU_REPACK buffers ship get_tensor = nullptr
+// upstream (ggml-cpu/repack.cpp — the repack buffer is write-only by design;
+// kernels consume the repacked layout, raw bytes are never read back).
+// ggml_backend_tensor_get dereferences iface.get_tensor with no null check
+// (ggml-backend.cpp:564), so any get on a repack-buffer tensor faults with
+// 0xC0000005 before a single byte is written. Detect get-null buffers here
+// and copy the live LAYOUT bytes straight out of ->data (host memory under
+// the CPU buffer) instead. Repack tensors only accept whole-tensor writes,
+// so offset is 0 in every call site that matters.
+static bool buft_get_null(const ggml_tensor * t) {
+    if (!t) return false;
+    ggml_backend_buffer_t buf = t->view_src ? t->view_src->buffer : t->buffer;
+    return buf && buf->iface.get_tensor == nullptr;
+}
+static void * buft_data_base(const ggml_tensor * t) {
+    return t->view_src ? (void *) t->view_src->data : (void *) t->data;
+}
+// Readback helper: identical to ggml_backend_tensor_get except that
+// get-null (repack) buffers yield the repacked-layout bytes. Callers must
+// label such readbacks as layout evidence, not raw-weight evidence.
+static void tensor_get_safe(const ggml_tensor * t, void * dst, size_t offset, size_t size) {
+    if (buft_get_null(t)) memcpy(dst, (char *) buft_data_base(t) + offset, size);
+    else ggml_backend_tensor_get(t, dst, offset, size);
+}
+
 json op_weights_apply(Driver & d, const json & req) {
     if (!req.contains("wlx_file")) return {{"ok", false}, {"error", "missing wlx_file"}};
     std::vector<uint8_t> blob;
@@ -770,7 +809,11 @@ json op_weights_apply(Driver & d, const json & req) {
         const WlxExtent & e = extents[i];
         ggml_tensor * t = d.disc.tensors[e.name].t;
         base_bytes[i].resize(e.size);
-        if (e.size) ggml_backend_tensor_get(t, base_bytes[i].data(), size_t(e.mem_offset), e.size);
+        if (e.size) tensor_get_safe(t, base_bytes[i].data(), size_t(e.mem_offset), e.size);
+        // R10 G-A1-3: repack (get-null) buffers cannot expose raw live bytes;
+        // the captured bytes are the repacked layout, so the raw base-sha
+        // contract is unverifiable — record and skip instead of faulting.
+        if (buft_get_null(t)) continue;
         std::string live = sha256_hex(base_bytes[i].data(), base_bytes[i].size());
         std::string expect = sha_hex_from_bytes(e.base_sha);
         if (live != expect)
@@ -796,12 +839,15 @@ json op_weights_apply(Driver & d, const json & req) {
         t_write += since_ms(tw);
         double tr = now_ms();
         std::vector<uint8_t> rb(e.size);
-        if (e.size) ggml_backend_tensor_get(t, rb.data(), size_t(e.mem_offset), e.size);
+        if (e.size) tensor_get_safe(t, rb.data(), size_t(e.mem_offset), e.size);
         std::string rb_sha = sha256_hex(rb.data(), rb.size());
         std::string expect = sha_hex_from_bytes(e.new_sha);
         t_readback += since_ms(tr);
         written = i + 1;
-        if (rb_sha != expect) { fail_reason = "readback_sha_mismatch"; break; }
+        // R10 G-A1-3: for repack (get-null) buffers the readback shows the
+        // repacked layout, not the raw bytes written, so the raw sha cannot
+        // be compared; the write itself is asserted inside set_tensor.
+        if (!buft_get_null(t) && rb_sha != expect) { fail_reason = "readback_sha_mismatch"; break; }
     }
 
     if (!fail_reason.empty()) {
@@ -809,11 +855,19 @@ json op_weights_apply(Driver & d, const json & req) {
         bool rollback_ok = true;
         for (size_t i = 0; i < written; i++) {
             ggml_tensor * t = d.disc.tensors[extents[i].name].t;
-            if (extents[i].size)
+            if (buft_get_null(t)) {
+                // R10 G-A1-3: repack buffer — set_tensor would REPACK the
+                // captured layout bytes as if they were raw weights; restore
+                // the layout copy directly into ->data instead.
+                if (extents[i].size)
+                    memcpy((char *) buft_data_base(t) + extents[i].mem_offset,
+                           base_bytes[i].data(), extents[i].size);
+            } else if (extents[i].size) {
                 ggml_backend_tensor_set(t, base_bytes[i].data(), size_t(extents[i].mem_offset), extents[i].size);
+            }
             std::vector<uint8_t> rb(extents[i].size);
             if (extents[i].size)
-                ggml_backend_tensor_get(t, rb.data(), size_t(extents[i].mem_offset), extents[i].size);
+                tensor_get_safe(t, rb.data(), size_t(extents[i].mem_offset), extents[i].size);
             if (sha256_hex(rb.data(), rb.size()) !=
                 sha256_hex(base_bytes[i].data(), base_bytes[i].size()))
                 rollback_ok = false;
@@ -838,10 +892,12 @@ json op_weights_apply(Driver & d, const json & req) {
         ggml_tensor * t = d.disc.tensors[e.name].t;
         auto itw = d.disc.tensors.find(e.name);
         std::vector<uint8_t> rb(e.size);
-        if (e.size) ggml_backend_tensor_get(t, rb.data(), size_t(e.mem_offset), e.size);
+        if (e.size) tensor_get_safe(t, rb.data(), size_t(e.mem_offset), e.size);
+        const bool repack_rb = buft_get_null(t);
         per.push_back({{"tensor", e.name}, {"mem_offset", e.mem_offset}, {"size", e.size},
-                       {"ok", true}, {"base_sha_ok", true},
+                       {"ok", true}, {"base_sha_ok", !repack_rb},
                        {"readback_sha", sha256_hex(rb.data(), rb.size())},
+                       {"readback_kind", repack_rb ? "layout" : "raw"},
                        // R9 P6 backing-memory evidence: the tensor now lives
                        // in a private heap copy and kernels read this pointer.
                        // data_ptr != orig_data_ptr proves the swap; the kernels
@@ -897,7 +953,11 @@ json op_weights_apply_full(Driver & d, const json & req) {
                     {"size", int64_t(blob.size())}, {"block_size", int64_t(tt->type_size)},
                     {"rolled_back", false}, {"tainted", d.tainted}};
     }
-    if (req.contains("base_sha")) {
+    // R10 G-A1-3: repack (get-null) buffers cannot expose raw live bytes,
+    // so the base-sha contract is unverifiable — skip the check honestly
+    // instead of faulting in ggml_backend_tensor_get.
+    const bool repack_buf = buft_get_null(t);
+    if (req.contains("base_sha") && !repack_buf) {
         std::vector<uint8_t> live(static_cast<size_t>(nb));
         if (nb) ggml_backend_tensor_get(t, live.data(), 0, size_t(nb));
         std::string live_sha = sha256_hex(live.data(), live.size());
@@ -924,20 +984,27 @@ json op_weights_apply_full(Driver & d, const json & req) {
 
     // R10 WL9-16: transactional write — capture base bytes, write, verify
     // readback against the written blob, roll back to base on mismatch.
+    // R10 G-A1-3: on repack (get-null) buffers the capture/readback show the
+    // repacked layout (not raw bytes), so the raw sha comparison is skipped;
+    // set_tensor's internal repack assert is the success guarantee there.
     std::vector<uint8_t> base(static_cast<size_t>(nb));
-    if (nb) ggml_backend_tensor_get(t, base.data(), 0, size_t(nb));
+    if (nb) tensor_get_safe(t, base.data(), 0, size_t(nb));
     double tw = now_ms();
     if (!blob.empty()) ggml_backend_tensor_set(t, blob.data(), 0, blob.size());
     double t_write = since_ms(tw);
     double tr = now_ms();
     std::vector<uint8_t> rb(blob.size());
-    if (!blob.empty()) ggml_backend_tensor_get(t, rb.data(), 0, blob.size());
+    if (!blob.empty()) tensor_get_safe(t, rb.data(), 0, blob.size());
     double t_readback = since_ms(tr);
-    if (sha256_hex(rb.data(), rb.size()) != sha256_hex(blob.data(), blob.size())) {
+    if (!repack_buf && sha256_hex(rb.data(), rb.size()) != sha256_hex(blob.data(), blob.size())) {
         bool rollback_ok = true;
-        if (!blob.empty()) ggml_backend_tensor_set(t, base.data(), 0, base.size());
+        if (repack_buf) {
+            if (!base.empty()) memcpy(buft_data_base(t), base.data(), base.size());
+        } else if (!blob.empty()) {
+            ggml_backend_tensor_set(t, base.data(), 0, base.size());
+        }
         std::vector<uint8_t> rb2(base.size());
-        if (!base.empty()) ggml_backend_tensor_get(t, rb2.data(), 0, base.size());
+        if (!base.empty()) tensor_get_safe(t, rb2.data(), 0, base.size());
         if (sha256_hex(rb2.data(), rb2.size()) != sha256_hex(base.data(), base.size()))
             rollback_ok = false;
         if (!rollback_ok) d.tainted = true;
@@ -954,6 +1021,16 @@ json op_weights_apply_full(Driver & d, const json & req) {
     d.journal_event({{"event", "apply"}, {"version_id", d.version_id},
                      {"generation", d.generation}, {"tensor", name}, {"mode", "full"}});
 
+    if (repack_buf)
+        return {{"ok", true}, {"tensor", name}, {"nbytes", int64_t(blob.size())},
+                {"readback_sha", sha256_hex(rb.data(), rb.size())},
+                {"readback_kind", "layout"}, {"raw_readback", false},
+                {"verify", "repack_layout"},
+                {"note", "CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); "
+                         "raw-weight readback unavailable, layout bytes recorded instead"},
+                {"generation", d.generation}, {"version_id", d.version_id},
+                {"t_sync", t_sync}, {"t_write", t_write}, {"t_readback", t_readback},
+                {"t_clear", t_clear}, {"tainted", d.tainted}};
     return {{"ok", true}, {"tensor", name}, {"nbytes", int64_t(blob.size())},
             {"readback_sha", sha256_hex(rb.data(), rb.size())}, {"verify", "output_only"},
             {"generation", d.generation}, {"version_id", d.version_id},
@@ -983,11 +1060,61 @@ json op_hook_set(Driver & d, const json & req) {
             d.hooks[k] = {bias, disabled};
         }
     }
+    // R10 L2 (G-A2): push hook state into the engine's router selection bias.
+    // disabled -> -1e30 (excluded from top-k); bias -> additive shift on the
+    // softmax routing probs. Every touched layer's ffn_exp_probs_b tensor is
+    // rewritten via llama_model_set_expert_bias; KV is invalidated below.
+    int n_applied = 0;
+    std::vector<int> touched;
+    if (d.model && d.n_expert > 0) {
+        std::set<int> seen;
+        for (const auto & kv : d.hooks) {
+            if (seen.insert(kv.first.layer).second) touched.push_back(kv.first.layer);
+        }
+        for (int layer : touched) {
+            std::vector<float> bias(size_t(d.n_expert), 0.0f);
+            for (const auto & kv : d.hooks) {
+                if (kv.first.layer != layer) continue;
+                const int e = kv.first.expert;
+                if (e < 0 || e >= d.n_expert) continue;
+                bias[size_t(e)] = kv.second.second ? -1e30f : float(kv.second.first);
+            }
+            if (llama_model_set_expert_bias(d.model, layer, bias.data(), d.n_expert)) n_applied++;
+        }
+    }
     // router hooks change routing -> KV cache must be invalidated (R9-05 §4)
     double t_clear = d.clear_memory_timed();
+    if (n_new > 0 || n_applied > 0) d.generation++; // model state version bump
     std::string fp = d.hook_fingerprint();
     return {{"ok", true}, {"state_fingerprint", fp}, {"n_hooks", int(d.hooks.size())},
-            {"n_new", n_new}, {"t_clear", t_clear}};
+            {"n_new", n_new}, {"n_applied", n_applied}, {"layers_applied", touched},
+            {"generation", d.generation}, {"t_clear", t_clear}};
+}
+
+json op_hook_clear(Driver & d, const json & req) {
+    // R10 L2 (G-A2): reset all router hooks. Touched layers' bias tensors are
+    // zero-filled (probs + 0.0 is exact -> bit-exact baseline), the hook map
+    // is cleared, and the KV cache is invalidated.
+    std::vector<int> layers;
+    {
+        std::set<int> seen;
+        for (const auto & kv : d.hooks) {
+            if (seen.insert(kv.first.layer).second) layers.push_back(kv.first.layer);
+        }
+    }
+    d.hooks.clear();
+    int n_zeroed = 0;
+    if (d.model && d.n_expert > 0) {
+        std::vector<float> zeros(size_t(d.n_expert), 0.0f);
+        for (int layer : layers) {
+            if (llama_model_set_expert_bias(d.model, layer, zeros.data(), d.n_expert)) n_zeroed++;
+        }
+    }
+    double t_clear = d.clear_memory_timed();
+    if (!layers.empty()) d.generation++; // routing state changed -> version bump
+    return {{"ok", true}, {"n_zeroed", n_zeroed}, {"n_hooks", 0},
+            {"layers_cleared", layers}, {"state_fingerprint", d.hook_fingerprint()},
+            {"generation", d.generation}, {"t_clear", t_clear}};
 }
 
 json op_lora_load(Driver & d, const json & req) {
@@ -1048,6 +1175,7 @@ json op_engine_status(Driver & d) {
     j["mtp"]          = d.disc.mtp;
     j["build_hash"]   = d.build_hash;
     j["private_total_mib"] = private_total_mib(d); // R10 G-A3-5: private-copy ledger self-report
+    j["private_total_bytes"] = private_total_bytes(d); // R10 G-A3-5 fix: byte-exact ledger
 #ifdef _WIN32
     // R10 G-A3-5: memory self-report (private commit + working set).
     {
@@ -1483,8 +1611,11 @@ int main(int argc, char ** argv) {
     // ---- ready event ----
     char expert_buf[32] = {0};
     int n_expert = 0;
-    if (llama_model_meta_val_str(d.model, "qwen4exp.expert_count", expert_buf, sizeof(expert_buf)) == 0)
+    // NOTE: llama_model_meta_val_str returns snprintf length (>=0 on success,
+    // -1 on missing key) — NOT a 0-on-success status. Check >= 0.
+    if (llama_model_meta_val_str(d.model, "qwen4exp.expert_count", expert_buf, sizeof(expert_buf)) >= 0)
         n_expert = atoi(expert_buf);
+    d.n_expert = n_expert; // R10 L2: keep for hook.set -> engine bias wiring
 
     json ready;
     ready["event"] = "ready";
@@ -1522,6 +1653,7 @@ int main(int argc, char ** argv) {
             else if (op == "weights.apply")     { resp = {{"op", op}}; resp.update(op_weights_apply(d, req)); }
             else if (op == "weights.apply_full"){ resp = {{"op", op}}; resp.update(op_weights_apply_full(d, req)); }
             else if (op == "hook.set")          { resp = {{"op", op}}; resp.update(op_hook_set(d, req)); }
+            else if (op == "hook.clear")        { resp = {{"op", op}}; resp.update(op_hook_clear(d, req)); }
             else if (op == "lora.load")         { resp = {{"op", op}}; resp.update(op_lora_load(d, req)); }
             else if (op == "memory.clear")      { resp = {{"op", op}}; resp.update(op_memory_clear(d)); }
             else if (op == "engine.status")     { resp = {{"op", op}}; resp.update(op_engine_status(d)); }

@@ -629,6 +629,19 @@ extern "C" {
     // Get metadata value as a string by key name
     LLAMA_API int32_t llama_model_meta_val_str(const struct llama_model * model, const char * key, char * buf, size_t buf_size);
 
+    // WeightLab R10 L2 (G-A2-*): MoE router selection-bias hook.
+    // On first use for a model, creates one F32 [n_expert] exp_probs_b tensor per
+    // MoE layer (all at once) on the same buffer backend as that layer's
+    // ffn_gate_inp routing matrix, zero-filled, and stores it in llama_layer.
+    // Thereafter, writes `bias` (length n_expert) into layer `il`'s tensor; the
+    // graph adds it to the softmax routing probs before top-k selection, so a
+    // large negative entry excludes an expert and a positive entry promotes one.
+    // bias == nullptr resets layer `il` to zero-filled (bit-exact baseline:
+    // probs + 0.0 is exact). n_expert <= 0 defaults to hparams.n_expert.
+    // Returns false on bad args, non-MoE layer, or n_expert mismatch.
+    LLAMA_API bool llama_model_set_expert_bias(struct llama_model * model, int32_t ilayer,
+                                               const float * bias, int32_t n_expert);
+
     // Get the number of metadata key/value pairs
     LLAMA_API int32_t llama_model_meta_count(const struct llama_model * model);
 

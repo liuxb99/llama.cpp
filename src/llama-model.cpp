@@ -23,6 +23,7 @@
 #include "models/models.h"
 
 #include "ggml.h"
+#include "ggml-backend.h"
 #include "ggml-cpp.h"
 
 #include <algorithm>
@@ -4055,6 +4056,103 @@ int32_t llama_model_meta_val_str(const llama_model * model, const char * key, ch
         return -1;
     }
     return snprintf(buf, buf_size, "%s", it->second.c_str());
+}
+
+// WeightLab R10 L2 (G-A2-*): MoE router selection-bias hook.
+// Creates (once, all MoE layers at once) an F32 [n_expert] ffn_exp_probs_b
+// tensor per MoE layer on the same buffer backend as that layer's
+// ffn_gate_inp routing matrix, then writes `bias` into layer `il`'s tensor.
+// build_moe_ffn adds ffn_exp_probs_b to the softmax routing probs before
+// top-k selection, so large negative entries exclude experts and positive
+// entries promote them. bias == nullptr zero-fills (bit-exact baseline).
+bool llama_model_set_expert_bias(llama_model * model, int32_t ilayer, const float * bias, int32_t n_expert) {
+    if (!model) {
+        return false;
+    }
+    if (ilayer < 0 || ilayer >= (int32_t) model->layers.size()) {
+        return false;
+    }
+    if (n_expert <= 0) {
+        n_expert = model->hparams.n_expert;
+    }
+    if (n_expert <= 0) {
+        return false;
+    }
+
+    llama_layer & layer = model->layers[ilayer];
+    const ggml_tensor * gate = layer.ffn_gate_inp;
+    if (gate == nullptr || gate->buffer == nullptr ||
+        ggml_backend_buffer_get_type(gate->buffer) == nullptr) {
+        return false; // not an MoE layer, or routing matrix not resident
+    }
+
+    // first use: create every MoE layer's hook tensor in one go, then bind a
+    // single buffer for all of them on the routing matrix's buffer backend.
+    if (model->hook_ctx == nullptr) {
+        const size_t per_layer = GGML_PAD((size_t) n_expert * ggml_type_size(GGML_TYPE_F32), 64);
+        struct ggml_init_params params = {
+            /*.mem_size   =*/ per_layer * model->layers.size() + 16384,
+            /*.mem_buffer =*/ nullptr,
+            // no_alloc: tensors must have data==NULL so that
+            // ggml_backend_buft_alloc_buffer_n plans them into the backend
+            // buffer (its planner skips tensors that already have data).
+            /*.no_alloc   =*/ true,
+        };
+        model->hook_ctx = ggml_init(params);
+        if (model->hook_ctx == nullptr) {
+            return false;
+        }
+
+        std::vector<ggml_tensor *> created;
+        for (size_t il = 0; il < model->layers.size(); ++il) {
+            llama_layer & li = model->layers[il];
+            if (li.ffn_gate_inp == nullptr || li.ffn_gate_inp->buffer == nullptr) {
+                continue; // dense layer
+            }
+            ggml_tensor * t = ggml_new_tensor_1d(model->hook_ctx, GGML_TYPE_F32, n_expert);
+            if (t == nullptr) {
+                continue;
+            }
+            ggml_format_name(t, "wl_exp_probs_b_l%zu", il);
+            li.ffn_exp_probs_b = t;
+            created.push_back(t);
+        }
+        if (created.empty()) {
+            ggml_free(model->hook_ctx);
+            model->hook_ctx = nullptr;
+            return false;
+        }
+        model->hook_buf = ggml_backend_buft_alloc_buffer_n(ggml_backend_buffer_get_type(gate->buffer), created.data(), (int32_t) created.size());
+        if (model->hook_buf == nullptr) {
+            for (llama_layer & li : model->layers) {
+                if (li.ffn_gate_inp != nullptr) {
+                    li.ffn_exp_probs_b = nullptr;
+                }
+            }
+            ggml_free(model->hook_ctx);
+            model->hook_ctx = nullptr;
+            return false;
+        }
+        std::vector<float> zeros((size_t) n_expert, 0.0f);
+        for (ggml_tensor * t : created) {
+            ggml_backend_tensor_set(t, zeros.data(), 0, ggml_nbytes(t));
+        }
+    }
+
+    if (layer.ffn_exp_probs_b == nullptr) {
+        return false; // this layer got no hook tensor at creation time
+    }
+    if (layer.ffn_exp_probs_b->ne[0] != n_expert) {
+        return false; // n_expert changed between calls (should not happen)
+    }
+
+    if (bias != nullptr) {
+        ggml_backend_tensor_set(layer.ffn_exp_probs_b, bias, 0, ggml_nbytes(layer.ffn_exp_probs_b));
+    } else {
+        std::vector<float> zeros((size_t) n_expert, 0.0f);
+        ggml_backend_tensor_set(layer.ffn_exp_probs_b, zeros.data(), 0, ggml_nbytes(layer.ffn_exp_probs_b));
+    }
+    return true;
 }
 
 int32_t llama_model_meta_count(const llama_model * model) {

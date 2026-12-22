@@ -833,6 +833,13 @@ struct llama_model {
     // see llama_model_set_attn_rot
     bool attn_rot = true;
 
+    // WeightLab R10 L2 (G-A2): owner of the driver-created MoE router
+    // selection-bias hook tensors (llama_layer::ffn_exp_probs_b for models
+    // whose GGUF carries none, e.g. Qwen4Exp). Created once on first
+    // llama_model_set_expert_bias; see llama-model.cpp.
+    struct ggml_context        * hook_ctx = nullptr;
+    struct ggml_backend_buffer * hook_buf = nullptr;
+
     // for classifier models
     std::vector<std::string> classifier_labels;
     std::vector<std::string> decision_labels;

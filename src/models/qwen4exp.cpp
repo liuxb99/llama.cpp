@@ -1246,7 +1246,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
             model.layers[il].ffn_up_exps,
             model.layers[il].ffn_gate_exps,
             model.layers[il].ffn_down_exps,
-            nullptr,
+            model.layers[il].ffn_exp_probs_b, // WeightLab R10 L2: router selection-bias hook (nullptr = baseline)
             n_expert, n_expert_used,
             LLM_FFN_SILU, true,
             hparams.expert_weights_scale,

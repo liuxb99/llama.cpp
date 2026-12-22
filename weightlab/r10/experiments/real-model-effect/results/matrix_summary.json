@@ -78,5 +78,33 @@
   "nan_inf": [],
   "residue_spotcheck_pass": true,
   "wall_total_s": 1011.3
+ },
+ {
+  "cat": "attention",
+  "alpha": 0.25,
+  "tensor": "blk.19.attn_q.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "8497692d2eb3e2f5733747158b4623f166ad94659076f37d63c21264c33267f5",
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+  "tensor_type": "Q8_0",
+  "correct_rescored": 22,
+  "n": 40,
+  "improved": [
+   "ID1"
+  ],
+  "regressed": [
+   "MD5",
+   "CD4",
+   "CT2",
+   "CC1",
+   "CC2",
+   "CC3",
+   "IT3"
+  ],
+  "net": -6,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 967.9
  }
 ]

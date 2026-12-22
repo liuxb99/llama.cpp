@@ -717,9 +717,20 @@ int main(int argc, char ** argv) {
                        "{\"op\":\"weights.apply_full\",\"tensor\":\"" + t.name + "\",\"file\":\"" + full_path +
                        "\",\"base_sha\":\"" + live + "\"}");
             } else if (k < 84) {
-                // activation / filtered-name write -> unknown_tensor (G-A1-2)
+                // activation / filtered-name write -> unknown_tensor (G-A1-2).
+                // R10 G-A1-1: "ffn_moe_logits-0" is itself a stored tensor on
+                // some models (Qwen4-35B-A3B UD: 1024 B), so the probe name
+                // must be verified absent from the caps set — fall back to a
+                // layer index no model carries.
+                std::string probe = "ffn_moe_logits-0";
+                auto in_pool = [&](const std::string & n) {
+                    for (auto & t : pool) if (t.name == n) return true;
+                    return false;
+                };
+                if (in_pool(probe)) probe = "ffn_moe_logits-999";
+                if (in_pool(probe)) probe = "ffn_moe_logits-999-x";
                 run_op("edge.unknown_tensor", "false",
-                       "{\"op\":\"weights.apply_full\",\"tensor\":\"ffn_moe_logits-0\",\"file\":\"" + full_path + "\"}");
+                       "{\"op\":\"weights.apply_full\",\"tensor\":\"" + probe + "\",\"file\":\"" + full_path + "\"}");
             } else if (k < 88) {
                 // stale generation
                 run_op("edge.stale_gen", "false",

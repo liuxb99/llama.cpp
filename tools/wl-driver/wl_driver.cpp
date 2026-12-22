@@ -999,10 +999,17 @@ json op_weights_apply_full(Driver & d, const json & req) {
                     {"size", int64_t(blob.size())}, {"block_size", int64_t(tt->type_size)},
                     {"rolled_back", false}, {"tainted", d.tainted}};
     }
-    // R10 G-A1-3: repack (get-null) buffers cannot expose raw live bytes,
-    // so the base-sha contract is unverifiable — skip the check honestly
-    // instead of faulting in ggml_backend_tensor_get.
+    // R10 G-A1-3: repack (get-null) buffers cannot expose raw live bytes.
+    // R10 G-A1-1: when the caller supplies base_sha and the buffer is repack
+    // (unverifiable), refuse the transaction instead of silently accepting —
+    // an unverifiable precondition is not a verified one (spec threshold:
+    // every invalid op returns {ok:false,error}).
     const bool repack_buf = buft_get_null(t);
+    if (req.contains("base_sha") && repack_buf) {
+        return {{"ok", false}, {"error", "base_sha_unverifiable_repack"}, {"tensor", name},
+                {"repacked", true}, {"rolled_back", false}, {"tainted", d.tainted},
+                {"generation", d.generation}};
+    }
     if (req.contains("base_sha") && !repack_buf) {
         std::vector<uint8_t> live(static_cast<size_t>(nb));
         if (nb) ggml_backend_tensor_get(t, live.data(), 0, size_t(nb));
@@ -1684,16 +1691,31 @@ int main(int argc, char ** argv) {
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line.empty()) continue;
-        json req = json::parse(line, nullptr, false);
-        if (req.is_discarded()) {
+        // R10 G-A1-1 robustness: every allocation site on the request path is
+        // protected. Under memory pressure std::bad_alloc escaped the dispatch
+        // catch (parse + final dump sit outside it) and killed the driver with
+        // terminate/0xC0000409 at op ~820 of the real-GGUF cpu-safe leg. Now
+        // parse failures and OOM degrade to {ok:false,error} instead of dying.
+        json req;
+        bool parsed = false, is_obj = false;
+        std::string op;
+        try {
+            req = json::parse(line, nullptr, false);
+            parsed = !req.is_discarded();
+            is_obj = parsed && req.is_object();
+            if (is_obj) op = req.value("op", "");
+        } catch (const std::exception &) {
+            std::cout << "{\"ok\":false,\"error\":\"parse_oom\"}" << std::endl;
+            continue;
+        }
+        if (!parsed) {
             std::cout << json({{"ok", false}, {"error", "parse_error"}}).dump() << std::endl;
             continue;
         }
-        if (!req.is_object()) {
+        if (!is_obj) {
             std::cout << json({{"ok", false}, {"error", "bad_json"}}).dump() << std::endl;
             continue;
         }
-        std::string op = req.value("op", "");
         json rid;
         if (req.contains("request_id")) rid["request_id"] = req["request_id"];
 
@@ -1720,8 +1742,15 @@ int main(int argc, char ** argv) {
         } catch (const std::exception & ex) {
             resp = {{"op", op}, {"ok", false}, {"error", std::string("exception: ") + ex.what()}};
         }
-        for (auto & [k, v] : rid.items()) resp[k] = v;
-        std::cout << resp.dump() << std::endl;
+        try {
+            for (auto & [k, v] : rid.items()) resp[k] = v;
+            std::cout << resp.dump() << std::endl;
+        } catch (const std::exception &) {
+            // Response serialization ran out of memory: degrade to a tiny
+            // marker instead of terminating. Large weights.read return_data
+            // payloads are the usual trigger.
+            std::cout << "{\"ok\":false,\"error\":\"out_of_memory\"}" << std::endl;
+        }
     }
 
     // ---- cleanup ----

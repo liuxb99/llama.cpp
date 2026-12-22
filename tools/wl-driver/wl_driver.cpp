@@ -28,6 +28,10 @@
 // declares it. Needed to probe get_tensor == nullptr on CPU_REPACK buffers.
 #include "ggml-backend-impl.h"
 #include "gguf.h"
+// R11 W1 (D-03/P0-2): chat-template rendering via the fork's Jinja2 runtime
+// (common/chat.h + llama-common). Pulled in after gguf.h to keep the
+// llama/ggml include block untouched.
+#include "chat.h"
 
 #include <nlohmann/json.hpp>
 
@@ -387,6 +391,15 @@ struct Driver {
     std::ofstream journal;
 
     int32_t tok0 = 0;
+
+    // ---- R11 W1 (D-03/P0-2): model-embedded chat template ----
+    // Parsed once at load from the GGUF's tokenizer.chat_template via the
+    // fork's Jinja2 runtime. Identity (source sha256 + length) is reported
+    // in the ready event and per-infer template_sha so T-1/IT runs can prove
+    // exactly which template produced a generation.
+    common_chat_templates_ptr chat_tmpls;
+    std::string chat_template_src_sha;   // sha256 of the template source ("")
+    int32_t     chat_template_chars = -1; // template source length (-1 = unavailable)
 
     void journal_event(const json & e) {
         if (journal.is_open()) { journal << e.dump() << "\n"; journal.flush(); }
@@ -1352,9 +1365,40 @@ json gpu_devices_report(bool & has_cuda) {
 // token; every step's logits are fingerprinted over the raw float bytes, so
 // two runs over identical weights are bit-comparable (P5 restoration gate).
 json op_engine_infer(Driver & d, const json & req) {
+    // ---- R11 W1 (D-03/P0-2): chat template + stop semantics (v3 protocol) ----
+    // chat_template: "auto" (default) renders the prompt through the model's
+    //   embedded GGUF chat template (Jinja2); "raw" feeds the prompt bytes
+    //   verbatim (R10-compatible path; T-1 requires bit-identity there).
+    // stop_at_eog (default true): stop generation at the first EOG token.
+    // stop_strings: extra stop strings; template-declared additional_stops are
+    //   merged in auto mode. system: optional system message (auto only).
+    // enable_thinking: optional bool forwarded to the template (auto only).
+    // top_p: nucleus sampling threshold (0..1]; 1.0 = no-op (R10 chain).
+    std::string tmpl_mode = "auto";
+    if (req.contains("chat_template") && req["chat_template"].is_string())
+        tmpl_mode = req["chat_template"].get<std::string>();
+    if (tmpl_mode != "auto" && tmpl_mode != "raw")
+        return {{"ok", false}, {"error", "chat_template_must_be_auto_or_raw"}};
+    const bool stop_at_eog =
+        !(req.contains("stop_at_eog") && req["stop_at_eog"].is_boolean() && !req["stop_at_eog"].get<bool>());
+    std::vector<std::string> stop_strings;
+    if (req.contains("stop_strings") && req["stop_strings"].is_array()) {
+        for (const auto & s : req["stop_strings"])
+            if (s.is_string()) stop_strings.push_back(s.get<std::string>());
+    }
+    std::string system_msg;
+    if (req.contains("system") && req["system"].is_string())
+        system_msg = req["system"].get<std::string>();
+    bool enable_thinking = true; // template default (spec: thinking mode recorded)
+    if (req.contains("enable_thinking") && req["enable_thinking"].is_boolean())
+        enable_thinking = req["enable_thinking"].get<bool>();
+    double top_p = 1.0;
+    if (req.contains("top_p") && req["top_p"].is_number())
+        top_p = req["top_p"].get<double>();
+    std::string var_prompt_tokens_sha; // filled after tokenization (reported in resp)
+
     if (!req.contains("prompt") || !req["prompt"].is_string())
         return {{"ok", false}, {"error", "missing prompt"}};
-    const std::string prompt = req["prompt"].get<std::string>();
     int n_predict = 8;
     if (req.contains("n_predict") && req["n_predict"].is_number())
         n_predict = req["n_predict"].get<int>();
@@ -1383,18 +1427,70 @@ json op_engine_infer(Driver & d, const json & req) {
     const int32_t n_vocab = llama_vocab_n_tokens(vocab);
     if (n_vocab <= 0) return {{"ok", false}, {"error", "bad_vocab_size"}};
 
-    // tokenize (no special tokens: the prompt is fed raw, deterministically)
-    int32_t n_max = int32_t(prompt.size()) + 16;
-    std::vector<llama_token> ptoks(static_cast<size_t>(n_max)); // cast avoids most-vexing-parse
-    int32_t n_prompt = llama_tokenize(vocab, prompt.data(), int32_t(prompt.size()),
-                                      ptoks.data(), n_max, false, false);
-    if (n_prompt < 0) { // buffer too small -> exact size on retry
-        n_max = -n_prompt;
-        ptoks.resize(size_t(n_max));
+    // ---- R11 W1 (D-03/P0-2): build the prompt (chat template or raw) ----
+    // auto: render system?+user message through the model's embedded template;
+    //   the template's own antiprompt list (additional_stops) is merged into
+    //   stop_strings. raw: the prompt bytes go in verbatim (R10 path).
+    std::vector<std::string> template_stops;
+    bool used_template = false;
+    std::string template_sha;
+    std::string prompt;
+    if (tmpl_mode == "auto" && d.chat_tmpls) {
+        common_chat_templates_inputs ci;
+        ci.enable_thinking = enable_thinking;
+        if (!system_msg.empty()) {
+            common_chat_msg sm;
+            sm.role    = "system";
+            sm.content = system_msg;
+            ci.messages.push_back(sm);
+        }
+        common_chat_msg um;
+        um.role    = "user";
+        um.content = req["prompt"].get<std::string>();
+        ci.messages.push_back(um);
+        try {
+            const common_chat_params cp = common_chat_templates_apply(d.chat_tmpls.get(), ci);
+            prompt = cp.prompt.str();
+            template_stops = cp.additional_stops;
+            used_template = true;
+        } catch (const std::exception &) {
+            return {{"ok", false}, {"error", "chat_template_apply_failed"}};
+        }
+        template_sha = sha256_hex(prompt); // sha of the fully rendered prompt
+    } else {
+        prompt = req["prompt"].get<std::string>();
+    }
+    for (const auto & s : stop_strings) template_stops.push_back(s);
+
+    // tokenize. raw mode: R10-identical (parse_special=false, add_special=false)
+    // so T-1 bit-compatibility holds. auto mode: follow the official chat flow
+    // (tools/completion/completion.cpp): rendered template text contains literal
+    // special tokens (<|im_start|>, <|im_end|>, ...) -> parse_special=true, and
+    // add_special=true because the template emits no bos_token of its own
+    // (verified: 0 bos_token uses in the embedded Qwen4 template).
+    std::vector<llama_token> ptoks;
+    int32_t n_prompt = 0;
+    if (used_template) {
+        ptoks = common_tokenize(vocab, prompt, /*add_special=*/true, /*parse_special=*/true);
+        n_prompt = int32_t(ptoks.size());
+    } else {
+        int32_t n_max = int32_t(prompt.size()) + 16;
+        ptoks.resize(size_t(n_max)); // cast avoids most-vexing-parse
         n_prompt = llama_tokenize(vocab, prompt.data(), int32_t(prompt.size()),
                                   ptoks.data(), n_max, false, false);
+        if (n_prompt < 0) { // buffer too small -> exact size on retry
+            n_max = -n_prompt;
+            ptoks.resize(size_t(n_max));
+            n_prompt = llama_tokenize(vocab, prompt.data(), int32_t(prompt.size()),
+                                      ptoks.data(), n_max, false, false);
+        }
     }
     if (n_prompt <= 0) return {{"ok", false}, {"error", "empty_tokenization"}};
+    // prompt_tokens_sha: canonical sha256 over the token-id byte stream (LE)
+    {
+        std::string tb(reinterpret_cast<const char *>(ptoks.data()), size_t(n_prompt) * sizeof(llama_token));
+        var_prompt_tokens_sha = sha256_hex(tb);
+    }
 
     llama_memory_t mem = llama_get_memory(d.ctx);
     const llama_pos kv_before = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
@@ -1405,6 +1501,10 @@ json op_engine_infer(Driver & d, const json & req) {
     llama_sampler * chain = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (temperature > 0.0) {
         llama_sampler_chain_add(chain, llama_sampler_init_temp((float) temperature));
+        // R11 W1: top_p nucleus sampling; default 1.0 keeps the R10 chain bit-identical
+        if (top_p > 0.0 && top_p < 1.0) {
+            llama_sampler_chain_add(chain, llama_sampler_init_top_p((float) top_p, 1));
+        }
         llama_sampler_chain_add(chain, llama_sampler_init_dist(seed));
     } else {
         llama_sampler_chain_add(chain, llama_sampler_init_greedy());
@@ -1460,6 +1560,10 @@ json op_engine_infer(Driver & d, const json & req) {
         n_past += n;
     }
 
+    // ---- generation loop (R11 W1: eog/stop-string early termination) ----
+    std::string stop_reason; // "" | "eog" | "stop_string" | "budget"
+    std::string stopped_at;  // the stop string that fired ("" for eog/budget)
+    std::string gen_text;    // decoded generation so far (for stop-string matching)
     if (ok) {
         for (int i = 0; i < n_predict; i++) {
             // i = -1 resolves to the last output row (canonical llama.cpp idiom):
@@ -1508,8 +1612,9 @@ json op_engine_infer(Driver & d, const json & req) {
             const int32_t np = llama_token_to_piece(vocab, tok, piece_buf, int32_t(sizeof(piece_buf)), 0, true);
             const std::string piece = np > 0 ? std::string(piece_buf, size_t(np)) : std::string("<decode_err>");
 
-            gen_tokens.push_back(int32_t(tok));
+            gen_tokens.push_back(tok);
             pieces.push_back(piece);
+            gen_text += piece;
             steps.push_back({{"step", i}, {"token", int(tok)}, {"piece", piece},
                              {"logits_sha256", lsha}, {"top_logit", logits[int(cur.selected)]},
                              {"logits_head", lhead}, {"argmax", int(amax)},
@@ -1517,6 +1622,24 @@ json op_engine_infer(Driver & d, const json & req) {
                              {"logits_finite", nFinite}, {"logits_nan", nNan},
                              {"logits_inf", nInf}, {"logits_absmax", absMax}});
             fingerprint_acc += lsha;
+
+            // R11 W1 (D-03/P0-2): stop semantics. Checked on the ACCUMULATED
+            // decoded text, so stop strings spanning token boundaries match.
+            // Same-step precedence: eog > stop_string (the emitted token itself
+            // ends the turn; a co-firing stop string still terminates the step).
+            // Falling out of the loop with stop_reason empty = budget exhausted.
+            if (stop_at_eog && llama_vocab_is_eog(vocab, tok)) {
+                stop_reason = "eog";
+                break;
+            }
+            for (const auto & ss : template_stops) {
+                if (!ss.empty() && gen_text.size() >= ss.size() &&
+                    gen_text.compare(gen_text.size() - ss.size(), ss.size(), ss) == 0) {
+                    if (stop_reason.empty()) { stop_reason = "stop_string"; stopped_at = ss; }
+                    break;
+                }
+            }
+            if (!stop_reason.empty()) break;
 
             llama_batch_ext_clear(bext);
             const int32_t idx = llama_batch_ext_add_token(bext, 0, tok);
@@ -1615,6 +1738,18 @@ json op_engine_infer(Driver & d, const json & req) {
     resp["steps"]         = steps;
     resp["fingerprint"]   = sha256_hex(fingerprint_acc);
     resp["ms_per_token"]  = gen_tokens.empty() ? 0.0 : t_gen / double(gen_tokens.size());
+    // ---- R11 W1 (D-03/P0-2): v3 protocol fields (spec §3) ----
+    // stop_reason: "eog" | "stop_string" | "budget". template_sha: sha256 of
+    // the fully rendered prompt (auto mode only). prompt_tokens_sha: sha256 of
+    // the tokenized prompt byte stream (both modes). enable_thinking: the
+    // effective template thinking flag (auto mode only).
+    resp["stop_reason"]        = stop_reason.empty() ? "budget" : stop_reason;
+    resp["stopped_at"]         = stopped_at.empty() ? json(nullptr) : json(stopped_at);
+    resp["template_sha"]       = used_template ? json(template_sha) : json(nullptr);
+    resp["chat_template_mode"] = used_template ? "auto" : "raw";
+    resp["prompt_tokens_sha"]  = var_prompt_tokens_sha;
+    resp["enable_thinking"]    = used_template ? json(enable_thinking) : json(nullptr);
+    resp["top_p"]              = top_p;
     return resp;
 }
 
@@ -1703,6 +1838,18 @@ int main(int argc, char ** argv) {
         json err = {{"event", "error"}, {"error", "model_load_failed"}, {"model", model_path}};
         std::cout << err.dump() << std::endl;
         return 1;
+    }
+
+    // ---- R11 W1 (D-03/P0-2): parse the model's embedded chat template ----
+    // common_chat_templates_init(model, "") loads tokenizer.chat_template from
+    // the GGUF and parses it with the fork's Jinja2 runtime (capability
+    // analysis runs here too). Source identity goes into the ready event so
+    // every run record can prove which template was available/applied.
+    d.chat_tmpls = common_chat_templates_init(d.model, "");
+    if (d.chat_tmpls) {
+        const std::string tmpl_src = common_chat_templates_source(d.chat_tmpls.get(), "");
+        d.chat_template_src_sha   = sha256_hex(tmpl_src);
+        d.chat_template_chars     = int32_t(tmpl_src.size());
     }
 
     // ---- contexts with cb_eval discovery ----
@@ -1794,6 +1941,10 @@ int main(int argc, char ** argv) {
     ready["n_tensors_discovered"] = int(d.disc.tensors.size());
     ready["mtp"] = d.disc.mtp;
     ready["model"] = model_path;
+    // R11 W1 (D-03/P0-2): chat-template identity (spec §3 run-record fields)
+    ready["chat_template"]         = d.chat_tmpls ? "model" : "none";
+    ready["chat_template_sha256"]  = d.chat_template_src_sha;
+    ready["chat_template_chars"]   = d.chat_template_chars;
     std::cout << ready.dump() << std::endl;
 
     // ---- JSONL request loop ----

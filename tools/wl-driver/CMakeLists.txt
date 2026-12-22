@@ -2,6 +2,10 @@
 add_executable(wl-driver wl_driver.cpp)
 target_compile_features(wl-driver PRIVATE cxx_std_17)
 target_link_libraries(wl-driver PRIVATE llama nlohmann)
+# R11 W1 (D-03/P0-2): llama-common provides common_chat_templates_* (Jinja2
+# chat-template rendering from the GGUF's embedded template). Its PUBLIC
+# include dir (common/) exposes chat.h to this target.
+target_link_libraries(wl-driver PRIVATE llama-common)
 # R10 G-A1-3 fix: ggml-backend-impl.h (internal) for struct ggml_backend_buffer.
 target_include_directories(wl-driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../ggml/src)
 

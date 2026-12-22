@@ -1,1 +1,15 @@
 driver ready in 45.2s build=9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d
+edit payload: {"tensor": "blk.0.ffn_gate_exps.weight", "shape": [2048, 512, 256], "n_experts": 256, "n_rows": 2048, "slice_bytes": 69632, "total_bytes": 142606336, "slice_semantics": "contiguous row of n_embd across all experts (IQ4_XS blocks 136B along expert dim; single expert is strided, not byte-contiguous)", "src_row": 199, "dst_row": 7, "src_sha256": "efa5683f5c702e432c485cc8139a1cb4fc067a37a859f4faa886e2fcd9edb11c", "orig_dst_sha256": "a1a5e550482f68453c2de2b3eeba771643ec05a7d709e1fa043c8285811a50b2", "payload_sha256": "3bca575d0ff61783e53abffc17f0e26520e00b9cd9bcfbe219a3e6248d645beb"}
+apply_full: {"generation": 1, "nbytes": 142606336, "ok": true, "op": "weights.apply_full", "readback_sha": "3bca575d0ff61783e53abffc17f0e26520e00b9cd9bcfbe219a3e6248d645beb", "request_id": "rme-apply", "t_clear": 11.092000007629395, "t_readback": 49.97640001773834, "t_sync": 0.0020999908447265625, "t_write": 11.630799949169159, "tainted": false, "tensor": "blk.0.ffn_gate_exps.weight", "verify": "output_only",
+[rollback_post_apply] M1 score=True detail=expected 54 appears as standalone number gen=256 fp=6708c13acd68 (131s)
+[rollback_post_apply] M2 score=True detail=expected 48 appears as standalone number gen=256 fp=4f9ad7d6089b (38s)
+[rollback_post_apply] R1 score=True detail=first token 'false' vs expected 'false' gen=64 fp=195e7b79fcb8 (16s)
+[rollback_post_apply] C1 score=True detail=go test exit=0 gen=400 fp=151d74dfc055 (57s)
+[rollback_post_apply] I1 score=False detail=no JSON object found gen=128 fp=f4681e13122e (15s)
+memory.clear: {"clears_total": 7, "ok": true, "op": "memory.clear", "priv_released": 1, "priv_total_bytes": 0, "request_id": "rme-clear", "t_clear": 11.093899965286255}
+[rollback_post_clear] M1 score=True detail=expected 54 appears as standalone number gen=256 fp=6728f9847afe (22s)
+[rollback_post_clear] M2 score=True detail=expected 48 appears as standalone number gen=256 fp=4f9ad7d6089b (21s)
+[rollback_post_clear] R1 score=True detail=first token 'false' vs expected 'false' gen=64 fp=2c3775d7036f (7s)
+[rollback_post_clear] C1 score=True detail=go test exit=0 gen=400 fp=392679d2f2c5 (36s)
+[rollback_post_clear] I1 score=True detail=schema OK gen=128 fp=dfd2b6402f7c (12s)
+ROLLBACK: 5/5 fingerprints match baseline -> results/rollback.json

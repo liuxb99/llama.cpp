@@ -14,7 +14,7 @@
         "crashes": 0,
         "driver_exit": null,
         "proc_exit_code": 0,
-        "elapsed_s": 73.4,
+        "elapsed_s": 67.5,
         "verdict": "PASS",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_cpu-safe_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_cpu-safe_1.stderr.log",
@@ -34,7 +34,7 @@
           "violation_samples": [],
           "violations": 0
         },
-        "wall_s": 73.4
+        "wall_s": 67.5
       },
       {
         "model": "toy.gguf",
@@ -46,7 +46,7 @@
         "crashes": 0,
         "driver_exit": null,
         "proc_exit_code": 0,
-        "elapsed_s": 64.4,
+        "elapsed_s": 63.9,
         "verdict": "PASS",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_extra-whole_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_toy_extra-whole_1.stderr.log",
@@ -66,7 +66,7 @@
           "violation_samples": [],
           "violations": 0
         },
-        "wall_s": 64.4
+        "wall_s": 63.9
       },
       {
         "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
@@ -78,54 +78,50 @@
         "crashes": null,
         "driver_exit": null,
         "proc_exit_code": 3221226505,
-        "elapsed_s": 625.7,
+        "elapsed_s": 673.6,
         "verdict": "FAIL",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_cpu-safe_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_cpu-safe_1.stderr.log",
         "transcript": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_cpu-safe_1.transcript.jsonl",
         "stderr_tail": "terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n",
         "summary": {},
-        "wall_s": 625.7
+        "wall_s": 673.7
       },
       {
         "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
         "profile": "extra-whole",
         "ops": 10001,
-        "pass": 9363,
+        "pass": 9366,
         "any": 324,
-        "violations": 3,
+        "violations": 0,
         "crashes": 0,
         "driver_exit": null,
-        "proc_exit_code": 1,
-        "elapsed_s": 2034.7,
-        "verdict": "FAIL",
+        "proc_exit_code": 0,
+        "elapsed_s": 2088.9,
+        "verdict": "PASS",
         "dump": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.dump.json",
         "stderr_log": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.stderr.log",
         "transcript": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.transcript.jsonl",
-        "stderr_tail": "drvfuzz: transcript -> D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.transcript.jsonl\ndrvfuzz: FAIL ops=10001 pass=9363 any=324 violations=3 crashes=0 exit=0 verdict=FAIL\n",
+        "stderr_tail": "drvfuzz: transcript -> D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_1\\drvfuzz_Qwen4-35B-A3B-abliterated-UD-IQ4_XS-0000_extra-whole_1.transcript.jsonl\ndrvfuzz: PASS ops=10001 pass=9366 any=324 violations=0 crashes=0 exit=0 verdict=PASS\n",
         "summary": {
           "any": 324,
           "crashes": 0,
           "driver_exit_code": 0,
           "model": "D:/GGUF/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
           "ops": 10001,
-          "pass": 9363,
+          "pass": 9366,
           "profile": "extra-whole",
           "seed": 1,
           "tool": "drvfuzz",
-          "verdict": "FAIL",
-          "violation_samples": [
-            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 63,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"57d57c717a3769180f872905de17059113f1a1031a3d3d08c822b522094d8c0e\",\n\"t_clear\": 8.175300002098083,\n\"t_readback\": 0.000299990177154541,\n\"t_sync\": 0.001699984073638916,\n\"t_write\": 0.00019997358322143555,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}",
-            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 315,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"4312f57f3cf10632bc94a627b577276cb34c51d04f85797f2a1134e543ce0670\",\n\"t_clear\": 6.953500032424927,\n\"t_readback\": 0.00019997358322143555,\n\"t_sync\": 0.001100003719329834,\n\"t_write\": 0.00010001659393310547,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}",
-            "edge.unknown_tensor: expected ok=false got {\n\"generation\": 716,\n\"nbytes\": 1024,\n\"ok\": true,\n\"op\": \"weights.apply_full\",\n\"readback_sha\": \"aeecef35a34cc060d157162c92f9e5622b381b528e717f85a1793d820ccf2457\",\n\"t_clear\": 7.087999999523163,\n\"t_readback\": 0.00019997358322143555,\n\"t_sync\": 0.001000046730041504,\n\"t_write\": 0.00010001659393310547,\n\"tainted\": false,\n\"tensor\": \"ffn_moe_logits-0\",\n\"verify\": \"output_only\",\n\"version_id\": \"\"\n}"
-          ],
-          "violations": 3
+          "verdict": "PASS",
+          "violation_samples": [],
+          "violations": 0
         },
-        "wall_s": 2034.8
+        "wall_s": 2089.0
       }
     ]
   },
-  "generated_utc": "2026-12-22T05:22:46Z",
+  "generated_utc": "2026-12-22T07:22:58Z",
   "host": {
     "machine": "DESKTOP-O87PJNR",
     "user": "cyliu99",

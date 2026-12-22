@@ -9,7 +9,7 @@
 | 分支 | 倉庫 | 基底 | HEAD | 內容 |
 |---|---|---|---|---|
 | `weightlab/r10-driver` | github.com/liuxb99/llama.cpp（fork） | `3b527392a`（ggml-org/llama.cpp upstream） | **`97431bd8a`** | wl-driver 本體 + drvfuzz + L1/L2 gates + MTP fingerprint patch（`f46423db6`）+ G-A1-1 PASS 證據（`e263a6e16`）+ G-R-2 PASS 證據（`97431bd8a`） |
-| `weightlab/r10-real-effect` | github.com/liuxb99/llama.cpp（fork） | `3b527392a` | **本結案 commit**（見 git log；前值 `9d9d71af4`） | 40 題矩陣、gate 腳本（`b50608c99` caps 公式修正）、REPORT_CLAUDE_REVIEW.md、本結案文件 + `results/r10_closure_evidence/`（scratch 證據入庫） |
+| `weightlab/r10-real-effect` | github.com/liuxb99/llama.cpp（fork） | `3b527392a` | **`2909a895d`**（前值 `9d9d71af4`） | 40 題矩陣、gate 腳本（`b50608c99` caps 公式修正）、REPORT_CLAUDE_REVIEW.md、本結案文件 + `results/r10_closure_evidence/`（scratch 證據入庫） |
 | `weightlab/r10-numerics` | github.com/liuxb99/MoE-Streaming-Slice-Runtime（origin） | `d780ed260`（main） | **`b068244`** | R9→R10 numerics 全鏈、l4gates 測試、G-A6-2 證據（`5fd27ed`、`b068244`）、probe12_test.go（PROBE_C）、tmp_ggufdump |
 
 Worktree（本機，R11 沿用）：

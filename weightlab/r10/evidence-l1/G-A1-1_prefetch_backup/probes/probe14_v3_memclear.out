@@ -1,0 +1,8 @@
+[1] baseline  priv_total_bytes=0  mem_private=1743503360  (0s)
+[2] apply_full ok=True error=None nbytes=17301504
+[3] after apply  priv_total_bytes=17301504  mem_private=1760845824
+[4] memory.clear -> {"clears_total": 2, "ok": true, "op": "memory.clear", "priv_released": 1, "priv_total_bytes": 0, "t_clear": 6.910899996757507}
+[5] after clear priv_total_bytes=0  mem_private=1743503360
+
+VERDICT: cow_created=True  priv_released_present=True  ledger_zero_after_clear=True
+driver exit: 0

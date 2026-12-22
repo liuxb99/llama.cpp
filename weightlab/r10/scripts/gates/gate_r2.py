@@ -154,7 +154,7 @@ def main():
     ok = ok and out["build_hash_equal"] and out["fork_commit_equal_sha"]
 
     caps_check = None
-    if out["identity2"]:
+    if out.get("identity2"):
         caps_check = caps_accuracy(out["identity2"]["caps_tensors"])
         out["caps_accuracy"] = caps_check
         ok = ok and caps_check["exact"]

@@ -477,6 +477,11 @@ int main(int argc, char ** argv) {
     };
 
     // ---- scratch files ----
+    // Normalize separators BEFORE any JSON embedding: Windows-native paths
+    // ("D:\dir") produce invalid JSON escapes (\A, \l, \g...) -> driver
+    // parse_error. Generic form (forward slashes) is JSON-safe and the
+    // driver's file opens accept both.
+    for (auto & c : tmpdir) if (c == '\\') c = '/';
     std::string wlx_path  = tmpdir + "/drvfuzz_wlx.wlx";
     std::string full_path = tmpdir + "/drvfuzz_full.bin";
     std::ofstream tf;

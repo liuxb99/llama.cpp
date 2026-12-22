@@ -1,0 +1,229 @@
+{
+  "gate_id": "G-A1-3",
+  "verdict": "PASS",
+  "notes": "HOST_EXTRA tensors: real=40 (toy=0 under both profiles, vacuous control recorded). Real-leg refusal rates: read 40/40, partial-apply 40/40. Control A (whole-tensor apply_full on HOST_EXTRA, original bytes): ok. Control B (HOST_MMAP partial apply) recorded for class-specificity. env: ODA live; MAC/AND NOT_VERIFIED_REMOTE.",
+  "results": {
+    "toy_cpu_safe": {
+      "profile": "cpu-safe",
+      "n_tensors": 122,
+      "n_host_extra": 0,
+      "host_extra_names": [],
+      "vacuous": true,
+      "note": "toy v2 has no HOST_EXTRA tensors under this profile; threshold legs carried by the real-GGUF leg"
+    },
+    "toy_extra_whole": {
+      "profile": "extra-whole",
+      "n_tensors": 122,
+      "n_host_extra": 0,
+      "host_extra_names": [],
+      "vacuous": true,
+      "note": "toy v2 has no HOST_EXTRA tensors under this profile; threshold legs carried by the real-GGUF leg"
+    },
+    "real_extra_whole": {
+      "n_tensors": 912,
+      "n_host_extra": 40,
+      "host_extra_hist": {
+        "q4_K": 40
+      },
+      "read_refusals": 40,
+      "apply_refusals": 40,
+      "read_total": 40,
+      "apply_total": 40,
+      "read_nonrefused": [],
+      "apply_nonrefused": [],
+      "read_detail_sample": [
+        {
+          "name": "blk.0.ffn_down_exps.weight",
+          "response": {
+            "error": "buffer_class_extra",
+            "ok": false,
+            "op": "weights.read",
+            "tensor": "blk.0.ffn_down_exps.weight"
+          }
+        },
+        {
+          "name": "blk.1.ffn_down_exps.weight",
+          "response": {
+            "error": "buffer_class_extra",
+            "ok": false,
+            "op": "weights.read",
+            "tensor": "blk.1.ffn_down_exps.weight"
+          }
+        },
+        {
+          "name": "blk.10.ffn_down_exps.weight",
+          "response": {
+            "error": "buffer_class_extra",
+            "ok": false,
+            "op": "weights.read",
+            "tensor": "blk.10.ffn_down_exps.weight"
+          }
+        }
+      ],
+      "apply_detail_sample": [
+        {
+          "name": "blk.0.ffn_down_exps.weight",
+          "wlx": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\partial_blk_0_ffn_down_exps_weight.wlx",
+          "request": {
+            "op": "weights.apply",
+            "wlx_file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\partial_blk_0_ffn_down_exps_weight.wlx"
+          },
+          "response": {
+            "detail": [
+              {
+                "error": "buffer_class_extra",
+                "tensor": "blk.0.ffn_down_exps.weight"
+              },
+              {
+                "error": "buffer_class_extra",
+                "tensor": "blk.0.ffn_down_exps.weight"
+              }
+            ],
+            "error": "buffer_class_extra",
+            "generation": 0,
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false
+          }
+        },
+        {
+          "name": "blk.1.ffn_down_exps.weight",
+          "wlx": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\partial_blk_1_ffn_down_exps_weight.wlx",
+          "request": {
+            "op": "weights.apply",
+            "wlx_file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\partial_blk_1_ffn_down_exps_weight.wlx"
+          },
+          "response": {
+            "detail": [
+              {
+                "error": "buffer_class_extra",
+                "tensor": "blk.1.ffn_down_exps.weight"
+              },
+              {
+                "error": "buffer_class_extra",
+                "tensor": "blk.1.ffn_down_exps.weight"
+              }
+            ],
+            "error": "buffer_class_extra",
+            "generation": 0,
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false
+          }
+        },
+        {
+          "name": "blk.10.ffn_down_exps.weight",
+          "wlx": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\partial_blk_10_ffn_down_exps_weight.wlx",
+          "request": {
+            "op": "weights.apply",
+            "wlx_file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\partial_blk_10_ffn_down_exps_weight.wlx"
+          },
+          "response": {
+            "detail": [
+              {
+                "error": "buffer_class_extra",
+                "tensor": "blk.10.ffn_down_exps.weight"
+              },
+              {
+                "error": "buffer_class_extra",
+                "tensor": "blk.10.ffn_down_exps.weight"
+              }
+            ],
+            "error": "buffer_class_extra",
+            "generation": 0,
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false
+          }
+        }
+      ],
+      "controlA": {
+        "name": "blk.0.ffn_down_exps.weight",
+        "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\controlA_blk_0_ffn_down_exps_weight.bin",
+        "orig_sha": "5b4cfb1e6e46caa4cdd002265284c0f5132a5ae339b9307d0292c0a0d6d2861e",
+        "response": {
+          "generation": 1,
+          "nbytes": 150994944,
+          "note": "CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead",
+          "ok": true,
+          "op": "weights.apply_full",
+          "raw_readback": false,
+          "readback_kind": "layout",
+          "readback_sha": "4bc492ef983488f6e542bf22ed3a5280feaac483eb053bfe7968cf2cc780acbf",
+          "t_clear": 7.3198999762535095,
+          "t_readback": 43.3996000289917,
+          "t_sync": 0.001399993896484375,
+          "t_write": 22.195000052452087,
+          "tainted": false,
+          "tensor": "blk.0.ffn_down_exps.weight",
+          "verify": "repack_layout",
+          "version_id": ""
+        },
+        "ok": true
+      },
+      "controlB": {
+        "name": "blk.0.attn_qkv_gate.weight",
+        "dtype": "q5_K",
+        "buffer_class": "HOST_MMAP",
+        "writable": "full",
+        "read_ok": true,
+        "had_data": true,
+        "wlx": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\controlB_blk_0_attn_qkv_gate_weight.wlx",
+        "request": {
+          "op": "weights.apply",
+          "wlx_file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_3\\controlB_blk_0_attn_qkv_gate_weight.wlx"
+        },
+        "response": {
+          "generation": 2,
+          "ok": true,
+          "op": "weights.apply",
+          "outcome": "applied",
+          "per_extent": [
+            {
+              "base_sha_ok": true,
+              "data_ptr": 2305764368512,
+              "mem_offset": 0,
+              "ok": true,
+              "orig_data_ptr": 2284965135456,
+              "private_copy": true,
+              "readback_kind": "raw",
+              "readback_sha": "e0f927b817cce657b4a9967ca2b69f164bd9129f1e5de56c379c4e5f5c4b91c7",
+              "size": 176,
+              "tensor": "blk.0.attn_qkv_gate.weight"
+            },
+            {
+              "base_sha_ok": true,
+              "data_ptr": 2305764368512,
+              "mem_offset": 176,
+              "ok": true,
+              "orig_data_ptr": 2284965135456,
+              "private_copy": true,
+              "readback_kind": "raw",
+              "readback_sha": "0b6f298f136958494d4696d58d6e59533e474621f07914d38858697ddffc0f03",
+              "size": 176,
+              "tensor": "blk.0.attn_qkv_gate.weight"
+            }
+          ],
+          "t_clear": 7.741900026798248,
+          "t_readback": 0.0029000043869018555,
+          "t_sync": 0.001399993896484375,
+          "t_write": 0.000599980354309082,
+          "tainted": false,
+          "version_id": ""
+        }
+      }
+    },
+    "threshold": "100% of HOST_EXTRA reads+partial writes refused with buffer_class_extra",
+    "real_read_refusal_pct": 100.0,
+    "real_apply_refusal_pct": 100.0
+  },
+  "generated_utc": "2026-12-22T02:57:12Z",
+  "host": {
+    "machine": "DESKTOP-O87PJNR",
+    "user": "cyliu99",
+    "os": "Windows_NT"
+  }
+}

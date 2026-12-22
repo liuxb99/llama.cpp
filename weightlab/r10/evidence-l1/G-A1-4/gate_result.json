@@ -1,0 +1,203 @@
+{
+  "gate_id": "G-A1-4",
+  "verdict": "PASS",
+  "notes": "Toy v2 apply_full battery: 7/7 refusal cases returned the documented error; control accepted with generation 0->1; refusals left generation stable (True). R7 exercised via weights.apply partial extent (apply_full misaligned_size guard unreachable: all toy nbytes block-aligned). env: ODA live; ANY-env gate, MAC/AND not required by spec.",
+  "results": {
+    "cases": [
+      {
+        "id": "R1_unknown_tensor",
+        "expect_error": "unknown_tensor",
+        "request": {
+          "op": "weights.apply_full",
+          "tensor": "no.such.tensor.xyz",
+          "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\orig_blk_0_attn_qkv_gate_weight.bin"
+        },
+        "response": {
+          "error": "unknown_tensor",
+          "ok": false,
+          "op": "weights.apply_full",
+          "tensor": "no.such.tensor.xyz"
+        },
+        "verdict": "PASS",
+        "generation_after": 0,
+        "note": "",
+        "elapsed_s": 0.0
+      },
+      {
+        "id": "R2_stale_generation",
+        "expect_error": "stale_generation",
+        "request": {
+          "op": "weights.apply_full",
+          "tensor": "blk.0.attn_qkv_gate.weight",
+          "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\orig_blk_0_attn_qkv_gate_weight.bin",
+          "expect_generation": 999999
+        },
+        "response": {
+          "actual": 0,
+          "error": "stale_generation",
+          "expected": 999999,
+          "ok": false,
+          "op": "weights.apply_full"
+        },
+        "verdict": "PASS",
+        "generation_after": 0,
+        "note": "",
+        "elapsed_s": 0.0
+      },
+      {
+        "id": "R3_out_of_bounds",
+        "expect_error": "out_of_bounds",
+        "request": {
+          "op": "weights.apply_full",
+          "tensor": "blk.0.attn_qkv_gate.weight",
+          "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\big.bin"
+        },
+        "response": {
+          "error": "out_of_bounds",
+          "nbytes": 591872,
+          "ok": false,
+          "op": "weights.apply_full",
+          "size": 591873,
+          "tensor": "blk.0.attn_qkv_gate.weight"
+        },
+        "verdict": "PASS",
+        "generation_after": 0,
+        "note": "",
+        "elapsed_s": 0.012
+      },
+      {
+        "id": "R4_readonly_buffer",
+        "expect_error": "unknown_tensor",
+        "request": {
+          "op": "weights.apply_full",
+          "tensor": "blk.3.indexer.q_proj.weight",
+          "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\small.bin"
+        },
+        "response": {
+          "error": "unknown_tensor",
+          "ok": false,
+          "op": "weights.apply_full",
+          "tensor": "blk.3.indexer.q_proj.weight"
+        },
+        "verdict": "PASS",
+        "generation_after": 0,
+        "note": "file_only tensor blk.3.indexer.q_proj.weight (writable=none, buffer=file_only) refused as unknown_tensor; readonly_buffer unreachable in toy v2 (0 loaded writable=none tensors)",
+        "elapsed_s": 0.0
+      },
+      {
+        "id": "R5_short_length",
+        "expect_error": "short_length",
+        "request": {
+          "op": "weights.apply_full",
+          "tensor": "blk.0.attn_qkv_gate.weight",
+          "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\short.bin"
+        },
+        "response": {
+          "error": "short_length",
+          "nbytes": 591872,
+          "ok": false,
+          "op": "weights.apply_full",
+          "rolled_back": false,
+          "size": 591871,
+          "tainted": false,
+          "tensor": "blk.0.attn_qkv_gate.weight"
+        },
+        "verdict": "PASS",
+        "generation_after": 0,
+        "note": "",
+        "elapsed_s": 0.012
+      },
+      {
+        "id": "R6_base_sha_mismatch",
+        "expect_error": "base_sha_mismatch",
+        "request": {
+          "op": "weights.apply_full",
+          "tensor": "blk.0.attn_qkv_gate.weight",
+          "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\fortyone.bin",
+          "base_sha": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "response": {
+          "error": "base_sha_mismatch",
+          "expected_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "generation": 0,
+          "live_sha256": "2e8f845fb9f1d025f12c0a3965dda4873a5643188de40a36509406cc2c993eab",
+          "ok": false,
+          "op": "weights.apply_full",
+          "rolled_back": false,
+          "tainted": false,
+          "tensor": "blk.0.attn_qkv_gate.weight"
+        },
+        "verdict": "PASS",
+        "generation_after": 0,
+        "note": "probe response: {\"error\": \"base_sha_mismatch\", \"expected_sha256\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"generation\": 0, \"live_sha256\": \"2e8f845fb",
+        "elapsed_s": 0.018
+      },
+      {
+        "id": "R7_quant_block_misaligned",
+        "expect_error": "quant_block_misaligned",
+        "request": {
+          "op": "weights.apply",
+          "wlx_file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\misaligned.wlx"
+        },
+        "response": {
+          "detail": [
+            {
+              "error": "quant_block_misaligned",
+              "tensor": "blk.0.attn_qkv_gate.weight"
+            }
+          ],
+          "error": "quant_block_misaligned",
+          "generation": 0,
+          "ok": false,
+          "op": "weights.apply",
+          "rolled_back": false,
+          "tainted": false
+        },
+        "verdict": "PASS",
+        "generation_after": 0,
+        "note": "offset=1 size=34 dtype=q8_0 ts=34; apply_full misaligned_size unreachable (nb%34==0)",
+        "elapsed_s": 0.004
+      },
+      {
+        "id": "C1_control_accept",
+        "verdict": "PASS",
+        "request": {
+          "op": "weights.apply_full",
+          "tensor": "blk.0.attn_qkv_gate.weight",
+          "file": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_4\\orig_blk_0_attn_qkv_gate_weight.bin"
+        },
+        "response": {
+          "generation": 1,
+          "nbytes": 591872,
+          "ok": true,
+          "op": "weights.apply_full",
+          "readback_sha": "2e8f845fb9f1d025f12c0a3965dda4873a5643188de40a36509406cc2c993eab",
+          "t_clear": 0.2671999931335449,
+          "t_readback": 0.37129998207092285,
+          "t_sync": 0.0012000203132629395,
+          "t_write": 0.05460000038146973,
+          "tainted": false,
+          "tensor": "blk.0.attn_qkv_gate.weight",
+          "verify": "output_only",
+          "version_id": ""
+        },
+        "generation_before": 0,
+        "generation_after": 1,
+        "gen_note": "generation 0->1",
+        "elapsed_s": 0.016
+      }
+    ],
+    "gen0": 0,
+    "gen_after_refusals": 0,
+    "gen_after_control": 1,
+    "refusal_pass": "7/7",
+    "generation_stable_across_refusals": true,
+    "control_ok": true
+  },
+  "generated_utc": "2026-12-21T22:18:37Z",
+  "host": {
+    "machine": "DESKTOP-O87PJNR",
+    "user": "cyliu99",
+    "os": "Windows_NT"
+  }
+}

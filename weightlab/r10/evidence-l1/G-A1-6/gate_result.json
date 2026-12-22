@@ -1,0 +1,366 @@
+{
+  "gate_id": "G-A1-6",
+  "verdict": "FAIL",
+  "notes": "DEVICE-tensor legs: {\"L1_ngl6\": {\"launch\": \"ok\", \"n_device\": 121, \"partial_apply_ok\": false, \"readback_bit_exact\": null, \"infer_changed\": true, \"restore_bit_exact\": true, \"fileedit_bit_identical\": false, \"error\": null}, \"L2_ngl12\": {\"launch\": \"ok\", \"n_device\": 253, \"partial_apply_ok\": false, \"readback_bit_exact\": null, \"infer_changed\": true, \"restore_bit_exact\": true, \"fileedit_bit_identical\": false, \"error\": null}, \"L3_ngl99\": {\"launch\": \"ok\", \"n_device\": 910, \"partial_apply_ok\": false, \"readback_bit_exact\": null, \"infer_changed\": true, \"restore_bit_exact\": true, \"fileedit_bit_identical\": null, \"error\": null}, \"L4_toy_ngl99\": {\"launch\": \"ok\", \"n_device\": 114, \"partial_apply_ok\": false, \"readback_bit_exact\": null, \"infer_changed\": true, \"restore_bit_exact\": true, \"fileedit_bit_identical\": false, \"error\": null}} | crashes=0 | L3(ngl=99) outcome: launch=ok err=None | BIT comparison = sha256 of timing-stripped infer JSON (temperature=0, n_predict=4). env: ODA live (RTX 4060 laptop 8GB); MAC/AND NOT_VERIFIED_REMOTE.",
+  "results": {
+    "legs": {
+      "L1_ngl6": {
+        "tag": "L1_ngl6",
+        "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+        "ngl": 6,
+        "launch": "ok",
+        "buffer_class_hist": {
+          "HOST_MMAP": 764,
+          "DEVICE": 121,
+          "null": 27
+        },
+        "n_device": 121,
+        "target": {
+          "name": "blk.36.attn_qkv_gate.weight",
+          "dtype": "q5_K",
+          "nbytes": 17301504,
+          "buffer_class": "DEVICE",
+          "buft_name": "CUDA0"
+        },
+        "orig_source": "weights.read",
+        "orig_sha256": "85b8f164aa47126a979371eaaf2d99ac4e49e7538c5b7ba4c0cbfd5d4a93c716",
+        "infer_before_sha256": "7c7d2341bc62a95abf76e2dd30e4c7452b006d7126ce0249b84d2f34b4a27a92",
+        "partial_apply": {
+          "ok": false,
+          "error": "base_sha_mismatch",
+          "response_keys": [
+            "error",
+            "extent_index",
+            "generation",
+            "live_sha256",
+            "ok",
+            "op",
+            "rolled_back",
+            "tainted",
+            "tensor"
+          ],
+          "per_extent": null,
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "77fecc76d39bc0fd1a3269a66f430401388465aae9138e516db510612b4e0a1d",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.36.attn_qkv_gate.weight"
+          }
+        },
+        "readback_bit_exact": null,
+        "readback_note": "per-extent readback not found in response; full response recorded",
+        "infer_after_sha256": "6d635fd1918715a3327d18cd11594568d6e40bcc1f5aa16d1730a23a43f84e1d",
+        "infer_changed": true,
+        "fault_rollback": {
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "77fecc76d39bc0fd1a3269a66f430401388465aae9138e516db510612b4e0a1d",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.36.attn_qkv_gate.weight"
+          },
+          "rolled_back": false,
+          "tainted": false,
+          "ok": false,
+          "error": "base_sha_mismatch"
+        },
+        "restore_bit_exact": true,
+        "restore_note": "weights.read after fault rollback matches original",
+        "fileedit": {
+          "shard": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_6\\scratch_ngl6\\Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+          "file_offset": 18322490464,
+          "region_bytes": 352
+        },
+        "infer_fileedit_sha256": "10c7c291ad01cf84c4d88a9a1b94848e244d45ccb06d7e00ac6d3b60c1e54324",
+        "fileedit_bit_identical": false
+      },
+      "L2_ngl12": {
+        "tag": "L2_ngl12",
+        "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+        "ngl": 12,
+        "launch": "ok",
+        "buffer_class_hist": {
+          "HOST_MMAP": 636,
+          "DEVICE": 253,
+          "null": 23
+        },
+        "n_device": 253,
+        "target": {
+          "name": "blk.30.attn_qkv_gate.weight",
+          "dtype": "q5_K",
+          "nbytes": 17301504,
+          "buffer_class": "DEVICE",
+          "buft_name": "CUDA0"
+        },
+        "orig_source": "weights.read",
+        "orig_sha256": "56ac7a88e4135bafda1b4cf20b50c9addcd8cd03d46679a0914088a6b2622565",
+        "infer_before_sha256": "0086ad2ba357b7795d47fadf72cce746017290ca4d6e907f20e16103359e143a",
+        "partial_apply": {
+          "ok": false,
+          "error": "base_sha_mismatch",
+          "response_keys": [
+            "error",
+            "extent_index",
+            "generation",
+            "live_sha256",
+            "ok",
+            "op",
+            "rolled_back",
+            "tainted",
+            "tensor"
+          ],
+          "per_extent": null,
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "8b3e454f438209a73413e3bc3d9e9851f109bd136519cce387b3f1d8f44b2c3a",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.30.attn_qkv_gate.weight"
+          }
+        },
+        "readback_bit_exact": null,
+        "readback_note": "per-extent readback not found in response; full response recorded",
+        "infer_after_sha256": "62c88000f49816e2b3efada832985914b35af344832ea4707a564d56f615c39b",
+        "infer_changed": true,
+        "fault_rollback": {
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "8b3e454f438209a73413e3bc3d9e9851f109bd136519cce387b3f1d8f44b2c3a",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.30.attn_qkv_gate.weight"
+          },
+          "rolled_back": false,
+          "tainted": false,
+          "ok": false,
+          "error": "base_sha_mismatch"
+        },
+        "restore_bit_exact": true,
+        "restore_note": "weights.read after fault rollback matches original",
+        "fileedit": {
+          "shard": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_6\\scratch_ngl12\\Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+          "file_offset": 18253284448,
+          "region_bytes": 352
+        },
+        "infer_fileedit_sha256": "951a1d1c8b7b574c683612b476fa76331e5b9396affe25836834da0be6432f27",
+        "fileedit_bit_identical": false
+      },
+      "L3_ngl99": {
+        "tag": "L3_ngl99",
+        "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+        "ngl": 99,
+        "launch": "ok",
+        "buffer_class_hist": {
+          "DEVICE": 910,
+          "HOST_MMAP": 2
+        },
+        "n_device": 910,
+        "target": {
+          "name": "blk.0.attn_qkv_gate.weight",
+          "dtype": "q5_K",
+          "nbytes": 17301504,
+          "buffer_class": "DEVICE",
+          "buft_name": "CUDA0"
+        },
+        "orig_source": "weights.read",
+        "orig_sha256": "70c9aa80de94943abf7ae33400920c96be6b1ae83b23bb0f610d526b99e3e3f0",
+        "infer_before_sha256": "5f613a08df51ea8b52afe76e3833a9afd2c17a4cd51eff714a644bba2cc21f86",
+        "partial_apply": {
+          "ok": false,
+          "error": "base_sha_mismatch",
+          "response_keys": [
+            "error",
+            "extent_index",
+            "generation",
+            "live_sha256",
+            "ok",
+            "op",
+            "rolled_back",
+            "tainted",
+            "tensor"
+          ],
+          "per_extent": null,
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "2b18e35c1bba2f85a334ab28bdecfc29a745952faa833d2728cf53c07abc62c2",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.0.attn_qkv_gate.weight"
+          }
+        },
+        "readback_bit_exact": null,
+        "readback_note": "per-extent readback not found in response; full response recorded",
+        "infer_after_sha256": "1a476efd960fd9acd6a1ade5ee2d1c486c8c5176c81198ebfe95c5cd22a0d5e0",
+        "infer_changed": true,
+        "fault_rollback": {
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "2b18e35c1bba2f85a334ab28bdecfc29a745952faa833d2728cf53c07abc62c2",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.0.attn_qkv_gate.weight"
+          },
+          "rolled_back": false,
+          "tainted": false,
+          "ok": false,
+          "error": "base_sha_mismatch"
+        },
+        "restore_bit_exact": true,
+        "restore_note": "weights.read after fault rollback matches original"
+      },
+      "L4_toy_ngl99": {
+        "tag": "L4_toy_ngl99",
+        "model": "toy.gguf",
+        "ngl": 99,
+        "launch": "ok",
+        "buffer_class_hist": {
+          "DEVICE": 113,
+          "HOST_EXTRA": 1,
+          "null": 8
+        },
+        "n_device": 114,
+        "target": {
+          "name": "blk.0.attn_qkv_gate.weight",
+          "dtype": "q8_0",
+          "nbytes": 591872,
+          "buffer_class": "DEVICE",
+          "buft_name": "CUDA0"
+        },
+        "orig_source": "weights.read",
+        "orig_sha256": "2e8f845fb9f1d025f12c0a3965dda4873a5643188de40a36509406cc2c993eab",
+        "infer_before_sha256": "d0d51c2416f03ee21bf9a874476155b8c99b13565b0162b29ac91e1b65949145",
+        "partial_apply": {
+          "ok": false,
+          "error": "base_sha_mismatch",
+          "response_keys": [
+            "error",
+            "extent_index",
+            "generation",
+            "live_sha256",
+            "ok",
+            "op",
+            "rolled_back",
+            "tainted",
+            "tensor"
+          ],
+          "per_extent": null,
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "895b33c76b42ca0eca88fb7ae04adcf34f9bc549c966c2409d29acc7ade423ce",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.0.attn_qkv_gate.weight"
+          }
+        },
+        "readback_bit_exact": null,
+        "readback_note": "per-extent readback not found in response; full response recorded",
+        "infer_after_sha256": "491aa75fb3a00b6620c2faad644bc4a250ff58b27558b0f5920d7058b521722b",
+        "infer_changed": true,
+        "fault_rollback": {
+          "response": {
+            "error": "base_sha_mismatch",
+            "extent_index": 0,
+            "generation": 0,
+            "live_sha256": "895b33c76b42ca0eca88fb7ae04adcf34f9bc549c966c2409d29acc7ade423ce",
+            "ok": false,
+            "op": "weights.apply",
+            "rolled_back": false,
+            "tainted": false,
+            "tensor": "blk.0.attn_qkv_gate.weight"
+          },
+          "rolled_back": false,
+          "tainted": false,
+          "ok": false,
+          "error": "base_sha_mismatch"
+        },
+        "restore_bit_exact": true,
+        "restore_note": "weights.read after fault rollback matches original",
+        "fileedit": {
+          "shard": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_6\\scratch_toy\\toy.gguf",
+          "file_offset": 1404416,
+          "region_bytes": 68
+        },
+        "infer_fileedit_sha256": "26b384a67aca446f8e95f27805d8ffa08a395d6cd7fa1c735eeef64ef1660812",
+        "fileedit_bit_identical": false
+      }
+    },
+    "checks": {
+      "L1_ngl6": {
+        "launch": "ok",
+        "n_device": 121,
+        "partial_apply_ok": false,
+        "readback_bit_exact": null,
+        "infer_changed": true,
+        "restore_bit_exact": true,
+        "fileedit_bit_identical": false,
+        "error": null
+      },
+      "L2_ngl12": {
+        "launch": "ok",
+        "n_device": 253,
+        "partial_apply_ok": false,
+        "readback_bit_exact": null,
+        "infer_changed": true,
+        "restore_bit_exact": true,
+        "fileedit_bit_identical": false,
+        "error": null
+      },
+      "L3_ngl99": {
+        "launch": "ok",
+        "n_device": 910,
+        "partial_apply_ok": false,
+        "readback_bit_exact": null,
+        "infer_changed": true,
+        "restore_bit_exact": true,
+        "fileedit_bit_identical": null,
+        "error": null
+      },
+      "L4_toy_ngl99": {
+        "launch": "ok",
+        "n_device": 114,
+        "partial_apply_ok": false,
+        "readback_bit_exact": null,
+        "infer_changed": true,
+        "restore_bit_exact": true,
+        "fileedit_bit_identical": false,
+        "error": null
+      }
+    },
+    "crashes": 0
+  },
+  "generated_utc": "2026-12-22T02:08:28Z",
+  "host": {
+    "machine": "DESKTOP-O87PJNR",
+    "user": "cyliu99",
+    "os": "Windows_NT"
+  }
+}

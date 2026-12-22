@@ -1,0 +1,124 @@
+{
+  "gate_id": "G-A2",
+  "verdict": "PASS",
+  "notes": "L2 hook formal regression on real model: 12/12 checks. Covers G-A2-4/5/6 hook subset + n_expert + no-residue. G-A2-1 (observe) / G-A2-2/7/8/9 (LoRA) NOT_RUN in this gate.",
+  "results": {
+    "command": "python gate_a2_hooks.py (driver=D:/AI-llama-cpp/llama-wl-r10-driver/build-r10/bin/wl-driver.exe, model=D:/GGUF/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf, args=['--mmap', '--ctx', '2048', '--threads', '8'], topk=8)",
+    "exit_code": 0,
+    "checks": {
+      "n_expert_256": true,
+      "engine_status_ok": true,
+      "hook_applies": true,
+      "G-A2-6_logits_fingerprint_changes": true,
+      "G-A2-6_linf_delta_ge_1e-4": true,
+      "G-A2-5_kv_cleared": true,
+      "G-A2-5_generation_bumped": true,
+      "hook_buffers_zeroed": true,
+      "G-A2-5_rollback_logits_bit_identical": true,
+      "G-A2-4_no_effect_logits_bit_identical": true,
+      "no_unauthorized_weight_modification": true,
+      "no_residue_final_equals_baseline": true
+    },
+    "checks_passed": "12/12",
+    "detail": {
+      "model_sha256": "ba74a00bd2cecd3c64af682668fc7d28175765f769c020b8026a37d998c0b50e",
+      "binary_sha256": "e4d19cf60ebac0d4590f40ddd66c403ea3878b09b720b4d0f73ac70f2f6699b8",
+      "ready_n_expert": 256,
+      "ready_n_layer": 40,
+      "n_expert": 256,
+      "n_layer": 40,
+      "engine_status_ok": true,
+      "weight_sha_before": "5e18b2c46fbaaeee8b23543b8537c0cc37327b9c8972faafd533e3f4e568793d",
+      "baseline_fp": "5eb9bc66d30b11af42d8005511048c97e5786737a246485ce270835ec7b4c5ba",
+      "baseline_tokens": [
+        11751,
+        13,
+        561,
+        6511,
+        314,
+        9564,
+        369,
+        19241,
+        13,
+        561,
+        6511,
+        314,
+        14898,
+        369,
+        21047,
+        13
+      ],
+      "hook_set": {
+        "ok": true,
+        "n_applied": 1,
+        "generation": 1
+      },
+      "effect_fp": "0e16c7de7722679b6038f8294eebda6b9c0f6bea15e8e1b77b14b78a38f11e62",
+      "effect_tokens": [
+        11751,
+        13,
+        561,
+        6511,
+        314,
+        9564,
+        369,
+        19241,
+        13,
+        561,
+        6511,
+        314,
+        14898,
+        369,
+        21047,
+        13
+      ],
+      "linf_delta": 0.8324203491210938,
+      "argmax_token_changed": false,
+      "hook_clear": {
+        "ok": true,
+        "n_zeroed": 1,
+        "generation": 2,
+        "layers_cleared": [
+          10
+        ]
+      },
+      "clears_total": [
+        3,
+        4
+      ],
+      "rollback_fp": "5eb9bc66d30b11af42d8005511048c97e5786737a246485ce270835ec7b4c5ba",
+      "rollback_tokens": [
+        11751,
+        13,
+        561,
+        6511,
+        314,
+        9564,
+        369,
+        19241,
+        13,
+        561,
+        6511,
+        314,
+        14898,
+        369,
+        21047,
+        13
+      ],
+      "hook_set_bias0": {
+        "ok": true,
+        "n_applied": 1
+      },
+      "noeffect_fp": "5eb9bc66d30b11af42d8005511048c97e5786737a246485ce270835ec7b4c5ba",
+      "weight_sha_after": "5e18b2c46fbaaeee8b23543b8537c0cc37327b9c8972faafd533e3f4e568793d",
+      "final_fp": "5eb9bc66d30b11af42d8005511048c97e5786737a246485ce270835ec7b4c5ba"
+    },
+    "wall_s": 131.5
+  },
+  "generated_utc": "2026-12-22T04:26:39Z",
+  "host": {
+    "machine": "DESKTOP-O87PJNR",
+    "user": "cyliu99",
+    "os": "Windows_NT"
+  }
+}

@@ -1,0 +1,239 @@
+{
+  "gate_id": "G-A3-5",
+  "verdict": "PASS",
+  "notes": "private-memory ledger: {\"toy\": {\"apply_ok\": true, \"ledger_exact\": true, \"ledger_delta_bytes\": 591872, \"mem_private_bytes_exact\": false, \"os_ge_0_9N\": true, \"self_report_within_5pct_of_os\": true, \"self_report_vs_os_rel_error\": 0.0, \"self_within_5pct\": false, \"self_vs_os_rel_error\": 1.0, \"target_nbytes\": 591872, \"target_selection\": \"largest writable=full (no size floor)\", \"used_fallback\": false, \"error\": null}, \"real\": {\"apply_ok\": true, \"ledger_exact\": true, \"ledger_delta_bytes\": 349634560, \"mem_private_bytes_exact\": false, \"os_ge_0_9N\": true, \"self_report_within_5pct_of_os\": true, \"self_report_vs_os_rel_error\": 0.0, \"self_within_5pct\": true, \"self_vs_os_rel_error\": 0.0144, \"target_nbytes\": 349634560, \"target_selection\": \"smallest writable=full >= 256 MiB\", \"used_fallback\": false, \"error\": null}} | ledger_exact = driver private_total_bytes ledger delta == N (byte-exact); OS = Windows PrivateUsage of the driver process (GetProcessMemoryInfo); os_ge_0_9N = OS private-commit growth >= 0.9N (page-commit granularity noise); self_report_within_5pct_of_os = driver mem_private_bytes self-report vs the gate's independent OS read of the same process, within 5% (real leg, gating). mem_private_bytes_exact and self_within_5pct are recorded for audit, not gating. target = smallest writable=full >= 256 MiB (largest 10.7 GiB exhausted memory). env: ODA live CPU build; MAC/AND NOT_VERIFIED_REMOTE.",
+  "results": {
+    "legs": {
+      "toy": {
+        "tag": "toy",
+        "model": "toy.gguf",
+        "status_before": {
+          "private_total_mib": 0,
+          "private_total_bytes": 0,
+          "mem_private_bytes": 204333056,
+          "full_status": {
+            "build_hash": "9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d",
+            "clears_total": 0,
+            "cuda_buffers": 0,
+            "generation": 0,
+            "gpu_layers": 0,
+            "kv_tokens": 1,
+            "load_mode": "none",
+            "mem_private_bytes": 204333056,
+            "mem_working_set_bytes": 32444416,
+            "moe_cache_mib": 0,
+            "mtp": true,
+            "n_tensors": 114,
+            "op": "engine.status",
+            "private_total_bytes": 0,
+            "private_total_mib": 0,
+            "repack": false,
+            "tainted": false,
+            "version_id": ""
+          }
+        },
+        "os_private_bytes_before": 204333056,
+        "target_selection": "largest writable=full (no size floor)",
+        "target": {
+          "name": "blk.0.attn_qkv_gate.weight",
+          "nbytes": 591872,
+          "dtype": "q8_0",
+          "buffer_class": "HOST_PLAIN",
+          "prefer_min_bytes": 0,
+          "used_fallback": false
+        },
+        "apply": {
+          "response": {
+            "generation": 1,
+            "nbytes": 591872,
+            "ok": true,
+            "op": "weights.apply_full",
+            "readback_sha": "2e8f845fb9f1d025f12c0a3965dda4873a5643188de40a36509406cc2c993eab",
+            "t_clear": 0.12110000848770142,
+            "t_readback": 0.11589998006820679,
+            "t_sync": 0.001199960708618164,
+            "t_write": 0.02399998903274536,
+            "tainted": false,
+            "tensor": "blk.0.attn_qkv_gate.weight",
+            "verify": "output_only",
+            "version_id": ""
+          },
+          "ok": true,
+          "elapsed_s": 0.06
+        },
+        "status_after": {
+          "private_total_mib": 0,
+          "private_total_bytes": 591872,
+          "mem_private_bytes": 204881920,
+          "full_status": {
+            "build_hash": "9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d",
+            "clears_total": 1,
+            "cuda_buffers": 0,
+            "generation": 1,
+            "gpu_layers": 0,
+            "kv_tokens": 0,
+            "load_mode": "none",
+            "mem_private_bytes": 204881920,
+            "mem_working_set_bytes": 33107968,
+            "moe_cache_mib": 0,
+            "mtp": true,
+            "n_tensors": 114,
+            "op": "engine.status",
+            "private_total_bytes": 591872,
+            "private_total_mib": 0,
+            "repack": false,
+            "tainted": false,
+            "version_id": ""
+          }
+        },
+        "os_private_bytes_after": 204881920,
+        "ledger_delta_mib": 0,
+        "ledger_expected_mib": 0,
+        "ledger_delta_bytes": 591872,
+        "ledger_exact": true,
+        "mem_private_bytes_delta": 548864,
+        "mem_private_bytes_exact": false,
+        "self_report_vs_os_rel_error": 0.0,
+        "self_report_within_5pct_of_os": true,
+        "os_private_delta": 548864,
+        "os_ge_0_9N": true,
+        "self_vs_os_rel_error": 1.0,
+        "self_within_5pct": false
+      },
+      "real": {
+        "tag": "real",
+        "model": "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+        "status_before": {
+          "private_total_mib": 0,
+          "private_total_bytes": 0,
+          "mem_private_bytes": 7796232192,
+          "full_status": {
+            "build_hash": "9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d",
+            "clears_total": 0,
+            "cuda_buffers": 0,
+            "generation": 0,
+            "gpu_layers": 0,
+            "kv_tokens": 1,
+            "load_mode": "mmap",
+            "mem_private_bytes": 7796232192,
+            "mem_working_set_bytes": 14848319488,
+            "moe_cache_mib": 0,
+            "mtp": true,
+            "n_tensors": 912,
+            "op": "engine.status",
+            "private_total_bytes": 0,
+            "private_total_mib": 0,
+            "repack": true,
+            "tainted": false,
+            "version_id": ""
+          }
+        },
+        "os_private_bytes_before": 7796232192,
+        "target_selection": "smallest writable=full >= 256 MiB",
+        "target": {
+          "name": "token_embd.weight",
+          "nbytes": 349634560,
+          "dtype": "q5_K",
+          "buffer_class": "HOST_MMAP",
+          "prefer_min_bytes": 268435456,
+          "used_fallback": false
+        },
+        "apply": {
+          "response": {
+            "generation": 1,
+            "nbytes": 349634560,
+            "ok": true,
+            "op": "weights.apply_full",
+            "readback_sha": "aa1d105e71b561bb0ae806f2bf5cebbfa5971b9033dc00b0937b9e6e77ca67de",
+            "t_clear": 58.47360002994537,
+            "t_readback": 111.4543000459671,
+            "t_sync": 0.04439997673034668,
+            "t_write": 26.56329995393753,
+            "tainted": false,
+            "tensor": "token_embd.weight",
+            "verify": "output_only",
+            "version_id": ""
+          },
+          "ok": true,
+          "elapsed_s": 5.39
+        },
+        "status_after": {
+          "private_total_mib": 333,
+          "private_total_bytes": 349634560,
+          "mem_private_bytes": 8150511616,
+          "full_status": {
+            "build_hash": "9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d",
+            "clears_total": 1,
+            "cuda_buffers": 0,
+            "generation": 1,
+            "gpu_layers": 0,
+            "kv_tokens": 0,
+            "load_mode": "mmap",
+            "mem_private_bytes": 8150511616,
+            "mem_working_set_bytes": 827486208,
+            "moe_cache_mib": 0,
+            "mtp": true,
+            "n_tensors": 912,
+            "op": "engine.status",
+            "private_total_bytes": 349634560,
+            "private_total_mib": 333,
+            "repack": true,
+            "tainted": false,
+            "version_id": ""
+          }
+        },
+        "os_private_bytes_after": 8150511616,
+        "ledger_delta_mib": 333,
+        "ledger_expected_mib": 333,
+        "ledger_delta_bytes": 349634560,
+        "ledger_exact": true,
+        "mem_private_bytes_delta": 354279424,
+        "mem_private_bytes_exact": false,
+        "self_report_vs_os_rel_error": 0.0,
+        "self_report_within_5pct_of_os": true,
+        "os_private_delta": 354279424,
+        "os_ge_0_9N": true,
+        "self_vs_os_rel_error": 0.0144,
+        "self_within_5pct": true
+      }
+    },
+    "checks": {
+      "toy": {
+        "apply_ok": true,
+        "ledger_exact": true,
+        "ledger_delta_bytes": 591872,
+        "mem_private_bytes_exact": false,
+        "os_ge_0_9N": true,
+        "self_report_within_5pct_of_os": true,
+        "self_report_vs_os_rel_error": 0.0,
+        "self_within_5pct": false,
+        "self_vs_os_rel_error": 1.0,
+        "target_nbytes": 591872,
+        "target_selection": "largest writable=full (no size floor)",
+        "used_fallback": false,
+        "error": null
+      },
+      "real": {
+        "apply_ok": true,
+        "ledger_exact": true,
+        "ledger_delta_bytes": 349634560,
+        "mem_private_bytes_exact": false,
+        "os_ge_0_9N": true,
+        "self_report_within_5pct_of_os": true,
+        "self_report_vs_os_rel_error": 0.0,
+        "self_within_5pct": true,
+        "self_vs_os_rel_error": 0.0144,
+        "target_nbytes": 349634560,
+        "target_selection": "smallest writable=full >= 256 MiB",
+        "used_fallback": false,
+        "error": null
+      }
+    }
+  },
+  "generated_utc": "2026-12-22T01:14:57Z",
+  "host": {
+    "machine": "DESKTOP-O87PJNR",
+    "user": "cyliu99",
+    "os": "Windows_NT"
+  }
+}

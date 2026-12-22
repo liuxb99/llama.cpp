@@ -1,0 +1,99 @@
+{
+  "gate_id": "G-A1-5",
+  "verdict": "PASS",
+  "notes": "checks: {\"parser_validation\": true, \"apply_ok\": true, \"infer_changed\": true, \"fileedit_bit_identical\": true, \"rollback_ok\": true, \"rollback_bit_identical\": true} | BIT comparison = sha256 of timing-stripped infer JSON (prompt fixed, temperature=0, n_predict=4). Real-model leg on ODA; toy control vacuous (0 HOST_EXTRA). MAC/AND NOT_VERIFIED_REMOTE.",
+  "results": {
+    "copy_wall_s": 236.8,
+    "parser_validation": {
+      "tensor": "blk.0.ffn_gate_inp_shexp.weight",
+      "nbytes": 8192,
+      "file_sha256": "615b205db77dc3044e3c3bd5df0f7b136bfb977118ddddaa2e91bd817583220d",
+      "read_sha256": "615b205db77dc3044e3c3bd5df0f7b136bfb977118ddddaa2e91bd817583220d",
+      "match": true
+    },
+    "target": {
+      "name": "blk.0.ffn_down_exps.weight",
+      "dtype": "q4_K",
+      "nbytes": 150994944,
+      "file_offset": 11768366176,
+      "orig_sha256": "5b4cfb1e6e46caa4cdd002265284c0f5132a5ae339b9307d0292c0a0d6d2861e",
+      "mod_sha256": "a8be78fc1fc020a398174977a62606d21b27c30e7604ebe2dbe6967c3842f7a1",
+      "edit_region_bytes": 4096
+    },
+    "apply_full": {
+      "response": {
+        "generation": 1,
+        "nbytes": 150994944,
+        "note": "CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead",
+        "ok": true,
+        "op": "weights.apply_full",
+        "raw_readback": false,
+        "readback_kind": "layout",
+        "readback_sha": "b9d574579ad0e31680d73d6c026d72f55c057a1b9fa2d6833ed89b5a4f88b5a3",
+        "t_clear": 7.595200002193451,
+        "t_readback": 47.18299996852875,
+        "t_sync": 0.0012999773025512695,
+        "t_write": 26.981000006198883,
+        "tainted": false,
+        "tensor": "blk.0.ffn_down_exps.weight",
+        "verify": "repack_layout",
+        "version_id": ""
+      },
+      "elapsed_s": 0.94,
+      "ok": true
+    },
+    "infer_before": {
+      "sha256": "4dbdc99d57b732c890cc2c67579be7e5820906ca70b24c4511883728c0944495"
+    },
+    "infer_after_apply": {
+      "sha256": "41849d6a611c2e40fcb6ebbb89c81086eeb72a5643b1d8dfbf6aba23391b2978"
+    },
+    "infer_changed": true,
+    "rollback": {
+      "response": {
+        "generation": 2,
+        "nbytes": 150994944,
+        "note": "CPU_REPACK buffer is write-only upstream (get_tensor=nullptr); raw-weight readback unavailable, layout bytes recorded instead",
+        "ok": true,
+        "op": "weights.apply_full",
+        "raw_readback": false,
+        "readback_kind": "layout",
+        "readback_sha": "4bc492ef983488f6e542bf22ed3a5280feaac483eb053bfe7968cf2cc780acbf",
+        "t_clear": 7.6531999707221985,
+        "t_readback": 46.471099972724915,
+        "t_sync": 0.004600048065185547,
+        "t_write": 60.00670003890991,
+        "tainted": false,
+        "tensor": "blk.0.ffn_down_exps.weight",
+        "verify": "repack_layout",
+        "version_id": ""
+      },
+      "ok": true
+    },
+    "infer_rolled": {
+      "sha256": "4dbdc99d57b732c890cc2c67579be7e5820906ca70b24c4511883728c0944495"
+    },
+    "rollback_bit_identical": true,
+    "file_edit": {
+      "shard": "D:\\AI-llama-cpp\\r10-evidence-raw\\l1\\g_a1_5\\scratch\\Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf",
+      "file_offset": 11768366176,
+      "region_bytes": 4096
+    },
+    "infer_fileedit_reload": {
+      "sha256": "41849d6a611c2e40fcb6ebbb89c81086eeb72a5643b1d8dfbf6aba23391b2978",
+      "elapsed_s": 72.4
+    },
+    "fileedit_bit_identical_to_apply": true,
+    "toy_control": {
+      "n_tensors": 122,
+      "n_host_extra": 0,
+      "vacuous": true
+    }
+  },
+  "generated_utc": "2026-12-22T02:51:45Z",
+  "host": {
+    "machine": "DESKTOP-O87PJNR",
+    "user": "cyliu99",
+    "os": "Windows_NT"
+  }
+}

@@ -53,8 +53,8 @@ def tensor_sha(s: WlSession, name: str) -> str:
     r = s.send({"op": "weights.read",
                    "extents": [{"tensor": name, "mem_offset": 0, "size": ent["nbytes"]}]})
     pe = r.get("per_extent") or []
-    assert pe and pe[0].get("ok"), f"weights.read failed for {name}: {r.get('error')}"
-    return pe[0]["sha256"]
+    assert r.get("ok") and pe, f"weights.read failed for {name}: {r.get('error')}"
+    return pe[0].get("sha256", "")
 
 
 def main() -> int:

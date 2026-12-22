@@ -41,7 +41,7 @@ WTensor = "blk.10.ffn_down_exps.weight"
 
 
 def tok_sha(s: WlSession, n: int = N_TOK) -> str:
-    r = s.send({"op": "engine.infer", "prompt": PROMPT, "n_tokens": n,
+    r = s.send({"op": "engine.infer", "prompt": PROMPT, "n_predict": n,
                    "temperature": 0.0, "seed": 42})
     return sha256_hex(json.dumps(strip_timing(r), sort_keys=True).encode())
 
@@ -75,13 +75,15 @@ def main() -> int:
 
     s = WlSession(DRIVER, REAL_GGUF, REAL_ARGS)
     try:
-        r0 = s.send({"op": "engine.start"})
-        detail["engine_start"] = {k: r0.get(k) for k in ("ok", "generation", "tainted")}
-        assert r0.get("ok"), f"engine.start failed: {r0}"
+        # model metadata comes from the READY event (driver loads model at startup)
+        detail["ready_n_expert"] = s.ready.get("n_expert")
+        detail["ready_n_layer"] = s.ready.get("n_layer")
         st = s.send({"op": "engine.status"})
-        detail["n_expert"] = (st.get("detail") or {}).get("n_expert")
-        detail["n_layer"] = (st.get("detail") or {}).get("n_layer")
+        detail["n_expert"] = s.ready.get("n_expert")
+        detail["n_layer"] = s.ready.get("n_layer")
+        detail["engine_status_ok"] = st.get("ok")
         checks["n_expert_256"] = detail["n_expert"] == 256
+        checks["engine_status_ok"] = bool(st.get("ok"))
 
         # weight sha before the cycle
         w0 = tensor_sha(s, WTensor)
@@ -91,7 +93,7 @@ def main() -> int:
         detail["baseline_tok_sha"] = base
 
         # -- effect control (G-A2-6): bias +8 on layer10 expert5
-        hs = s.send({"op": "hook.set", "layer": 10, "expert": 5, "bias": 8.0})
+        hs = s.send({"op": "hook.set", "hook": {"10": {"5": {"bias": 8.0}}}})
         detail["hook_set"] = {k: hs.get(k) for k in ("ok", "n_applied", "generation")}
         checks["hook_applies"] = bool(hs.get("ok")) and int(hs.get("n_applied") or 0) >= 1
         eff = tok_sha(s)
@@ -99,9 +101,16 @@ def main() -> int:
         checks["G-A2-6_effect_output_changes"] = eff != base
 
         # -- rollback control (G-A2-5): clear -> bit-identical + gen bump + KV clear
+        st_pre = s.send({"op": "engine.status"})
+        clears_pre = int(st_pre.get("clears_total") or 0)
         hc = s.send({"op": "hook.clear"})
-        detail["hook_clear"] = {k: hc.get(k) for k in ("ok", "n_zeroed", "generation", "kv_cleared")}
-        checks["G-A2-5_kv_cleared"] = bool(hc.get("kv_cleared"))
+        detail["hook_clear"] = {k: hc.get(k) for k in ("ok", "n_zeroed", "generation", "layers_cleared")}
+        st_post = s.send({"op": "engine.status"})
+        clears_post = int(st_post.get("clears_total") or 0)
+        detail["clears_total"] = [clears_pre, clears_post]
+        # KV/memory invalidation evidence: clear_memory bumped clears_total AND
+        # the bit-identical rollback below proves no stale KV was reused.
+        checks["G-A2-5_kv_cleared"] = clears_post > clears_pre
         checks["G-A2-5_generation_bumped"] = int(hc.get("generation") or 0) > int(hs.get("generation") or 0)
         checks["hook_buffers_zeroed"] = int(hc.get("n_zeroed") or 0) >= 1
         rb = tok_sha(s)
@@ -109,7 +118,7 @@ def main() -> int:
         checks["G-A2-5_rollback_bit_identical"] = rb == base
 
         # -- no-effect control (G-A2-4): bias 0 -> bit-identical
-        h0 = s.send({"op": "hook.set", "layer": 10, "expert": 5, "bias": 0.0})
+        h0 = s.send({"op": "hook.set", "hook": {"10": {"5": {"bias": 0.0}}}})
         detail["hook_set_bias0"] = {k: h0.get(k) for k in ("ok", "n_applied")}
         ne = tok_sha(s)
         detail["noeffect_tok_sha"] = ne
@@ -125,7 +134,7 @@ def main() -> int:
         checks["no_residue_final_equals_baseline"] = fin == base
     finally:
         try:
-            s.close()
+            s.quit()
         except Exception:
             pass
 

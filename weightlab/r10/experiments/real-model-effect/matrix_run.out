@@ -97,3 +97,8 @@ MATRIX router a=0.5: 24/40 net=-4 imp=['ID1'] reg=['MD5', 'CD4', 'CC1', 'CC2', '
 [edit_router_a1] MT5 score=True detail=expected 210 appears as standalone number gen=224 fp=2588669890ae (21s)
 [edit_router_a1] CD1 score=True detail=go test exit=0 gen=400 fp=33747dbc0f82 (60s)
 [edit_router_a1] CD2 score=True detail=go test exit=0 gen=400 fp=993d6230b0bf (40s)
+[edit_router_a1] CD3 score=True detail=go test exit=0 gen=400 fp=94ed0e0dc5c4 (40s)
+[edit_router_a1] CD4 score=False detail=go test exit=1 gen=400 fp=4f6c5b118363 (36s)
+[edit_router_a1] CT1 score=True detail=rust test exit=0 gen=400 fp=9e645e22b376 (34s)
+[edit_router_a1] CT2 score=False detail=rust test exit=101 gen=400 fp=a72ee9e82d7f (37s)
+[edit_router_a1] CT3 score=True detail=rust test exit=0 gen=400 fp=47ffd22e45cc (33s)

@@ -60,8 +60,8 @@ Per-group table (fills on completion):
 
 | Group | Baseline | Modified | Improved | Regressed | Net | NaN/Inf | Residue |
 |---|---|---|---|---|---|---|---|
-| router α=0.25 | 28/40 | _pending_ | | | | | |
-| router α=0.5 | 28/40 | _pending_ | | | | | |
+| router α=0.25 | 28/40 | 22/40 | +0 | −6 (MD5,MT1,CC1,CC2,CC3,IT4) | −6 | none | OK |
+| router α=0.5 | 28/40 | 24/40 | +1 (ID1) | −5 (MD5,CD4,CC1,CC2,CC3) | −4 | none | OK |
 | router α=1.0 | 28/40 | _pending_ | | | | | |
 | attention α=0.25 | 28/40 | _pending_ | | | | | |
 | attention α=0.5 | 28/40 | _pending_ | | | | | |
@@ -70,7 +70,28 @@ Per-group table (fills on completion):
 | shared α=0.5 | 28/40 | _pending_ | | | | | |
 | shared α=1.0 | 28/40 | _pending_ | | | | | |
 
-Any group with net > 0 → 3× repeat on fresh sessions + held-out 20q validation before "preliminarily effective" marking.
+Held-out baseline (unmodified): **13/20** (results/heldout_baseline.json).
+
+Router observations (α=0.25/0.5, 1024B quarter-chunk unit):
+- Non-monotonic (−6 → −4): ID1 (Class B meta-reasoning) flips to PASS at α=0.5.
+- MD5 regresses at every α so far (also regressed under R1 α=1.0 full-row) — sensitive question.
+- CC1/CC2/CC3 (C++ code) regress at both α — fragile under either load or this edit; needs per-question fp inspection to separate flake from genuine.
+- CC* regressions coincide with heavy CPU contention (2 drivers + gate builds); verifier retry-once only covers empty-stderr compile flakes.
+
+### 5b. Expert similarity analysis (directive 23029 item 3/4 — DONE)
+
+Router blk.20.ffn_gate_inp.weight, correct expert-major indexing (gguf-py .data (256,2048), row = expert, 8192B contiguous):
+- **sim(expert199, expert7) = 0.5935** — the R1/matrix swap pair was only moderately similar.
+- **Best gentle-swap source: expert 76 (cosine 0.851)**; then 28 (0.719), 70 (0.703), 112 (0.682).
+- Dissimilar extremes: expert 126 (0.403, largest norm 1.74).
+- **All 256 expert routing vectors have near-uniform norms (mean 1.05, std 0.12)** → norm is a weak routing-frequency proxy; actual activation-frequency measurement required (driver ffn_moe_logits readback or instrumented run) before claiming functional interchangeability.
+- Similarity band is narrow (0.40–0.85; most pairs 0.5–0.7): experts are broadly similar in this abliterated model — even "most similar" pair differs by 15° angular distance.
+- Full data: results/expert_similarity_router.json.
+
+### 5c. Track-2 gate notes (context, not model results)
+
+- G-R-2 run7: FAIL — cmake compiler-test flake under load (gcc fine standalone; 6/6 attempts failed while matrix+holdout saturated RAM). Run8 re-queued.
+- G-A1-1 run8: FAIL — Qwen4×cpu-safe leg died at op ~1839/10000 with 0xC0000409 (fastfail) after 673s, stderr empty. Same leg PASSED in run7. Prime suspect: memory pressure (593MB free during run; matrix driver + GGUFReader load concurrently). Clean re-run scheduled after matrix completes.
 
 ## 6. Mechanism & transferability (directive §6 — pending first valid candidate)
 

@@ -1,0 +1,11 @@
+{
+ "rescored_correct": 25,
+ "improved": [],
+ "regressed": [
+  "MD5",
+  "CD4",
+  "CT2"
+ ],
+ "nan_inf": [],
+ "wall_median_s": 18.020429849624634
+}

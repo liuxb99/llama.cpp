@@ -1,0 +1,113 @@
+[
+ {
+  "cat": "router",
+  "alpha": 0.0,
+  "mix_mode": "F32 linear mix alpha=0.0",
+  "tensor_type": "F32",
+  "slice_bytes": 1024,
+  "payload_sha": "9a514886bc9011dc"
+ },
+ {
+  "cat": "router",
+  "alpha": 0.25,
+  "mix_mode": "F32 linear mix alpha=0.25",
+  "tensor_type": "F32",
+  "slice_bytes": 1024,
+  "payload_sha": "0515bbea01857e64"
+ },
+ {
+  "cat": "router",
+  "alpha": 0.5,
+  "mix_mode": "F32 linear mix alpha=0.5",
+  "tensor_type": "F32",
+  "slice_bytes": 1024,
+  "payload_sha": "c8ba576da2906193"
+ },
+ {
+  "cat": "router",
+  "alpha": 1.0,
+  "mix_mode": "full row copy",
+  "tensor_type": "F32",
+  "slice_bytes": 1024,
+  "payload_sha": "cbd31ccd4571a8c3"
+ },
+ {
+  "cat": "attention",
+  "alpha": 0.0,
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.0",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 8704,
+  "payload_sha": "88336286d9d95668"
+ },
+ {
+  "cat": "attention",
+  "alpha": 0.25,
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 8704,
+  "payload_sha": "5afb6f77511bd5c7"
+ },
+ {
+  "cat": "attention",
+  "alpha": 0.5,
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 8704,
+  "payload_sha": "87ffef7dbfa0b81d"
+ },
+ {
+  "cat": "attention",
+  "alpha": 1.0,
+  "mix_mode": "full row copy",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 8704,
+  "payload_sha": "2a0cf726fc622da2"
+ },
+ {
+  "cat": "shared",
+  "alpha": 0.0,
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.0",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 544,
+  "payload_sha": "193cdf430a363f01"
+ },
+ {
+  "cat": "shared",
+  "alpha": 0.25,
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.25",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 544,
+  "payload_sha": "379f723d3f4057f7"
+ },
+ {
+  "cat": "shared",
+  "alpha": 0.5,
+  "mix_mode": "Q8_0 dequant-mix-requant (dst scale kept) alpha=0.5",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 544,
+  "payload_sha": "460bc20576eb1b4c"
+ },
+ {
+  "cat": "shared",
+  "alpha": 1.0,
+  "mix_mode": "full row copy",
+  "tensor_type": "Q8_0",
+  "slice_bytes": 544,
+  "payload_sha": "a0255b0bb01a3cb1"
+ },
+ {
+  "cat": "router",
+  "reversibility_a0": true,
+  "reversibility_a1": true
+ },
+ {
+  "cat": "attention",
+  "reversibility_a0": true,
+  "reversibility_a1": true
+ },
+ {
+  "cat": "shared",
+  "reversibility_a0": true,
+  "reversibility_a1": true
+ }
+]

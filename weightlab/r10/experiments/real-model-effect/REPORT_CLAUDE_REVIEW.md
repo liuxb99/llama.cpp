@@ -62,7 +62,7 @@ Per-group table (fills on completion):
 |---|---|---|---|---|---|---|---|
 | router α=0.25 | 28/40 | 22/40 | +0 | −6 (MD5,MT1,CC1,CC2,CC3,IT4) | −6 | none | OK |
 | router α=0.5 | 28/40 | 24/40 | +1 (ID1) | −5 (MD5,CD4,CC1,CC2,CC3) | −4 | none | OK |
-| router α=1.0 | 28/40 | _pending_ | | | | | |
+| router α=1.0 | 28/40 | 23/40 | +2 (ID1,ID4) | −7 (MD5,MT1,CD4,CT2,CC1,CC2,CC3) | −5 | none | OK |
 | attention α=0.25 | 28/40 | _pending_ | | | | | |
 | attention α=0.5 | 28/40 | _pending_ | | | | | |
 | attention α=1.0 | 28/40 | _pending_ | | | | | |
@@ -72,11 +72,12 @@ Per-group table (fills on completion):
 
 Held-out baseline (unmodified): **13/20** (results/heldout_baseline.json).
 
-Router observations (α=0.25/0.5, 1024B quarter-chunk unit):
-- Non-monotonic (−6 → −4): ID1 (Class B meta-reasoning) flips to PASS at α=0.5.
-- MD5 regresses at every α so far (also regressed under R1 α=1.0 full-row) — sensitive question.
-- CC1/CC2/CC3 (C++ code) regress at both α — fragile under either load or this edit; needs per-question fp inspection to separate flake from genuine.
-- CC* regressions coincide with heavy CPU contention (2 drivers + gate builds); verifier retry-once only covers empty-stderr compile flakes.
+Router observations (α=0.25/0.5/1.0, 1024B quarter-chunk unit):
+- **Router family is uniformly negative: −6 / −4 / −5.** No α tested yields net improvement.
+- Non-monotonic in a meaningful way: ID-class questions improve at higher α (ID1 at 0.5; ID1+ID4 at 1.0) while instruction-following degrades — but MD5 regresses at EVERY α (also under R1 full-row α=1.0): the most edit-sensitive question.
+- CC1/CC2/CC3 (C++ code) regress at all three α — consistent, not contention flake (3/3 groups); CT2 joins at α=1.0. Code questions are fragile under router-region edits regardless of magnitude.
+- CD4/MT1 flip between groups — borderline noise band.
+- Conclusion so far: this router edit unit (1024B quarter-chunk, dst=199←src=7) perturbs routing enough to reshuffle ID answers but damages math/code reproducibility. Next round must use the full 8192B expert vector with similarity-guided src (expert 76, cosine 0.851) per §5b.
 
 ### 5b. Expert similarity analysis (directive 23029 item 3/4 — DONE)
 
@@ -109,3 +110,13 @@ If all 9 groups fail: preserve negative evidence, analyze per-group Δ and per-q
 - All payloads + manifests: payloads/ (gitignored .bin, manifest JSON tracked).
 - Per-group results: results/edit_matrix_<cat>_a<alpha>.json + results/matrix_summary.json.
 - Git: every stage committed + pushed to fork, remote SHA verified (latest: df7d9e115 + subsequent).
+
+## 8. Execution sequencing (directive 23053, 2026-12-22)
+
+1. Finish router/attention/shared matrix without interrupting running groups (watcher on MATRIX_DONE).
+2. MoE-Streaming-Slice-Runtime stays PRIVATE; Claude review via existing GitHub connector; fall back to non-sensitive extracts if unreadable.
+3. No parallel high-memory gates while matrix runs (~450MB free RAM ceiling). After matrix: confirm resource release, then re-run G-R-2 run9 + G-A1-1 failed leg.
+4. G-A1-1 fastfail (0xC0000409, op ~1839/10000): crash evidence preserved (transcript tail, empty stderr, exit code in gate_result.json). Memory-pressure attribution NOT accepted until a clean low-load re-run verifies — if it fastfails again, treat as a real driver bug, not OOM.
+5. Expert 76/28/70 functional analysis: measured activation frequency (driver routing stats / ffn_moe_logits readback), routing logits, dequantized FFN weight differences. Cosine similarity alone is NOT accepted as interchangeability evidence.
+6. Final report update + push + remote SHA verification; per-question results, resource usage, rollback evidence, next-round candidates.
+7. main untouched; no new model downloads; no re-runs of passed acceptances.

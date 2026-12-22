@@ -1,0 +1,18 @@
+=== RUN   TestL4Probe12RelDelta
+    probe12_test.go:36: PROBE_C=0.5
+    probe12_test.go:173: PROBE12 blk.0.ffn_gate_inp.weight fmt=F32 bytes=8192 elems=2048 nan=0 inf=0 maxAbs=0.204 meanAbs=0.0501 absDeadZone=0/2048 relBytesDiffer=true relChangedPrompts=8/64
+    probe12_test.go:173: PROBE12 blk.1.ffn_gate_inp.weight fmt=F32 bytes=8192 elems=2048 nan=0 inf=0 maxAbs=0.22 meanAbs=0.0485 absDeadZone=0/2048 relBytesDiffer=true relChangedPrompts=8/64
+    probe12_test.go:173: PROBE12 blk.2.ffn_gate_inp.weight fmt=F32 bytes=8192 elems=2048 nan=0 inf=0 maxAbs=0.227 meanAbs=0.051 absDeadZone=0/2048 relBytesDiffer=true relChangedPrompts=8/64
+    probe12_test.go:173: PROBE12 blk.3.ffn_gate_inp.weight fmt=F32 bytes=8192 elems=2048 nan=0 inf=0 maxAbs=0.215 meanAbs=0.0497 absDeadZone=0/2048 relBytesDiffer=true relChangedPrompts=8/64
+    probe12_test.go:173: PROBE12 blk.4.hc_ffn_up.weight fmt=F32 bytes=196608 elems=49152 nan=0 inf=0 maxAbs=0.136 meanAbs=0.0248 absDeadZone=0/49152 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:173: PROBE12 blk.4.hc_ffn_down_inject.weight fmt=BF16 bytes=106496 elems=53248 nan=0 inf=0 maxAbs=0.14 meanAbs=0.025 absDeadZone=0/53248 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:173: PROBE12 blk.4.ffn_gate_inp.weight fmt=F32 bytes=8192 elems=2048 nan=0 inf=0 maxAbs=0.209 meanAbs=0.0483 absDeadZone=0/2048 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:173: PROBE12 blk.4.ffn_gate_inp_shexp.weight fmt=F32 bytes=1024 elems=256 nan=0 inf=0 maxAbs=0.208 meanAbs=0.0489 absDeadZone=0/256 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:173: PROBE12 blk.4.attn_k.weight fmt=BF16 bytes=32768 elems=16384 nan=0 inf=0 maxAbs=0.281 meanAbs=0.0496 absDeadZone=0/16384 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:173: PROBE12 blk.4.attn_q_norm.weight fmt=F32 bytes=128 elems=32 nan=0 inf=0 maxAbs=0.54 meanAbs=0.128 absDeadZone=0/32 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:173: PROBE12 blk.4.attn_k_norm.weight fmt=F32 bytes=128 elems=32 nan=0 inf=0 maxAbs=0.625 meanAbs=0.161 absDeadZone=0/32 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:173: PROBE12 blk.4.nextn.hnorm.weight fmt=F32 bytes=4096 elems=1024 nan=0 inf=0 maxAbs=0.119 meanAbs=0.0259 absDeadZone=0/1024 relBytesDiffer=true relChangedPrompts=0/64
+    probe12_test.go:181: PROBE12_DONE
+--- PASS: TestL4Probe12RelDelta (15.05s)
+PASS
+ok  	github.com/liuxb99/moe-streaming-slice-runtime/weightlab/r10/tools/r10gates	16.433s

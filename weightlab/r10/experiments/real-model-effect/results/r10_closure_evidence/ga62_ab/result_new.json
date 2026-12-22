@@ -1,0 +1,34 @@
+{
+ "driver": "new(MTP)",
+ "F0": "0cbfc4acbd2ece8d0856fa601c1b2c687b6e3cb293b7a4a76e75ec1d8423fcf6",
+ "F1": "0cbfc4acbd2ece8d0856fa601c1b2c687b6e3cb293b7a4a76e75ec1d8423fcf6",
+ "F2": "0cbfc4acbd2ece8d0856fa601c1b2c687b6e3cb293b7a4a76e75ec1d8423fcf6",
+ "changed": false,
+ "restored": true,
+ "apply": {
+  "generation": 1,
+  "nbytes": 32768,
+  "ok": true,
+  "op": "weights.apply_full",
+  "readback_sha": "38fbe90aa746eba7f4ff303ce1ca5a8a5e6e274c27f83cb1e5e1ea33485b4816",
+  "t_clear": 177.98669999837875,
+  "t_readback": 0.01230001449584961,
+  "t_sync": 0.14469999074935913,
+  "t_write": 0.002200007438659668,
+  "tainted": false,
+  "tensor": "blk.40.nextn.hnorm.weight",
+  "verify": "output_only",
+  "version_id": ""
+ },
+ "rollback": {
+  "error": "base_sha_mismatch",
+  "expected_sha256": "38fbe90aa746eba7f4ff303ce1ca5a8a5e6e274c27f83cb1e5e1ea33485b4816",
+  "generation": 1,
+  "live_sha256": "1223e21b9fb6936ca553f156be3265837973cfd72bd2fd285a180caa9804bb32",
+  "ok": false,
+  "op": "weights.apply_full",
+  "rolled_back": false,
+  "tainted": false,
+  "tensor": "blk.40.nextn.hnorm.weight"
+ }
+}

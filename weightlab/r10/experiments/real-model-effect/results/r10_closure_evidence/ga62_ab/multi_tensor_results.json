@@ -1,0 +1,23 @@
+{
+ "blk.40.nextn.hc_head_up.weight": {
+  "F": "c4fb495fe25dcfc1928fe2741ae50684e7a68787defc55319f6f6acfb55a14ae",
+  "changed": true,
+  "mtp_sha": "3420de3c63d90efb3ffc57421b419530f755f887a824b8a3400b19593a4d9771",
+  "rollback_ok": true,
+  "apply_sha": "b9d0662ead90"
+ },
+ "blk.40.nextn.enorm.weight": {
+  "F": "c8e3f07fd2813f08cffbaf880490b531db967e689ee0df3073d2282a66037b39",
+  "changed": true,
+  "mtp_sha": "bac392213b68cbf16a0efde509111ab81090d410f755bc4196d23912f007954e",
+  "rollback_ok": true,
+  "apply_sha": "55e9f8733025"
+ },
+ "blk.40.nextn.hc_head_norm.weight": {
+  "F": "41f55dd923cca87dc99927a6c21abb194541de6e74aac947da51d3b5ec701291",
+  "changed": true,
+  "mtp_sha": "6e01d4757d7e5cfcd550eacae184a296996cbfb92560964b08457b1f5525d29f",
+  "rollback_ok": true,
+  "apply_sha": "4cdaeec953db"
+ }
+}

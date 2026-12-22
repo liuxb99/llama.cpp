@@ -132,7 +132,22 @@ static bool write_file_bytes(const std::string & path, const std::vector<uint8_t
 
 // Build a WLX1 blob: magic | u32 count | per extent {u16 namelen, name,
 // u64 mem_offset, u32 size, base_sha[32], new_sha[32], data}.
-static std::vector<uint8_t> build_wlx(const std::vector<json> & extents) {
+// R10 G-A1-1 fix: extents carry raw data pointers instead of json arrays.
+// Materializing a 417 MB tensor as json::array (16 B/element + vector-growth
+// peaks) needed ~7-10 GB inside the fuzzer and threw std::bad_alloc on the
+// 32 GB machine while the driver held the real model -- the deterministic
+// G-A1-1 cpu-safe crash at the first pair op on output.weight. Raw spans keep
+// peak memory at ~1.2x the payload; the WLX1 wire format is unchanged.
+struct WlxExtent {
+    std::string name;
+    uint64_t mem_offset = 0;
+    uint64_t size = 0;
+    std::string base_sha;
+    std::string new_sha;
+    const uint8_t * data = nullptr;
+    size_t data_len = 0;
+};
+static std::vector<uint8_t> build_wlx(const std::vector<WlxExtent> & extents) {
     auto put_u = [](std::vector<uint8_t> & o, uint64_t v, int n) {
         for (int i = 0; i < n; i++) o.push_back(uint8_t(v >> (8 * i)));
     };
@@ -140,18 +155,15 @@ static std::vector<uint8_t> build_wlx(const std::vector<json> & extents) {
     out.insert(out.end(), {'W','L','X','1'});
     put_u(out, extents.size(), 4);
     for (const auto & e : extents) {
-        std::string name = e["name"].get<std::string>();
-        put_u(out, name.size(), 2);
-        out.insert(out.end(), name.begin(), name.end());
-        put_u(out, e["mem_offset"].get<uint64_t>(), 8);
-        put_u(out, e["size"].get<uint64_t>(), 4);
-        const std::string bs = e["base_sha"].get<std::string>();
-        const std::string ns = e["new_sha"].get<std::string>();
+        put_u(out, e.name.size(), 2);
+        out.insert(out.end(), e.name.begin(), e.name.end());
+        put_u(out, e.mem_offset, 8);
+        put_u(out, e.size, 4);
+        const std::string & bs = e.base_sha;
+        const std::string & ns = e.new_sha;
         if (bs.size() != 64 || ns.size() != 64) {
-            std::string ed = e.dump();
-            fprintf(stderr, "drvfuzz: build_wlx BAD-SHA name=%s bs_len=%zu ns_len=%zu extent=%s\n",
-                    name.c_str(), bs.size(), ns.size(),
-                    ed.size() > 240 ? ed.substr(0, 240).c_str() : ed.c_str());
+            fprintf(stderr, "drvfuzz: build_wlx BAD-SHA name=%s bs_len=%zu ns_len=%zu data_len=%zu\n",
+                    e.name.c_str(), bs.size(), ns.size(), e.data_len);
         }
         for (int i = 0; i < 32; i++) {
             auto hv = [](const std::string & s, int k) {
@@ -165,8 +177,7 @@ static std::vector<uint8_t> build_wlx(const std::vector<json> & extents) {
             };
             out.push_back(hv(ns, i));
         }
-        const auto & data = e["data"].get<std::vector<uint8_t>>();
-        out.insert(out.end(), data.begin(), data.end());
+        if (e.data && e.data_len) out.insert(out.end(), e.data, e.data + e.data_len);
     }
     return out;
 }
@@ -550,7 +561,11 @@ int main(int argc, char ** argv) {
     };
 
     // ---- fuzz loop ----
+    // R10 G-A1-1 fix: bad_alloc guard. A failed allocation under memory
+    // pressure records the op as a counted violation (skip) instead of
+    // terminating the fuzzer with an uncaught std::bad_alloc.
     while (n_ops < ops) {
+        try {
         int roll = int(rng() % 100);
         // 35% valid, 45% invalid, 20% edge
         if (roll < 45) {
@@ -633,10 +648,10 @@ int main(int argc, char ** argv) {
                 }
                 std::vector<uint8_t> data = rand_bytes(size_t(t.nbytes));
                 std::string new_sha = sha256_hex(data.data(), data.size());
-                json ex;
-                ex["name"] = t.name; ex["mem_offset"] = 0; ex["size"] = uint64_t(t.nbytes);
-                ex["base_sha"] = live; ex["new_sha"] = new_sha;
-                ex["data"] = data;
+                WlxExtent ex;
+                ex.name = t.name; ex.mem_offset = 0; ex.size = uint64_t(t.nbytes);
+                ex.base_sha = live; ex.new_sha = new_sha;
+                ex.data = data.data(); ex.data_len = data.size();
                 std::vector<uint8_t> wlx = build_wlx({ex});
                 if (!write_file_bytes(wlx_path, wlx)) { record("pair.wlxwrite", "any", wlx_path, "<fail>", "any"); continue; }
                 std::string expect = (t.writable == "none") ? "false" : "true";
@@ -661,7 +676,8 @@ int main(int argc, char ** argv) {
                 const T & t1 = *cand[rng() % cand.size()];
                 const T & t2 = *cand[rng() % cand.size()];
                 bool any_none = (t1.writable == "none") || (t2.writable == "none");
-                std::vector<json> exs;
+                std::vector<WlxExtent> exs;
+                std::vector<std::vector<uint8_t>> multi_data; // keep raw payloads alive for the extents
                 bool ok_build = true;
                 for (const T * tp : {&t1, &t2}) {
                     // live sha: dump when HOST_EXTRA, else weights.read (works for
@@ -680,12 +696,12 @@ int main(int argc, char ** argv) {
                         }
                     }
                     if (live.empty()) { ok_build = false; break; }
-                    json ex;
-                    ex["name"] = tp->name; ex["mem_offset"] = 0; ex["size"] = uint64_t(tp->nbytes);
-                    ex["base_sha"] = live;
-                    std::vector<uint8_t> data = rand_bytes(size_t(tp->nbytes));
-                    ex["new_sha"] = sha256_hex(data.data(), data.size());
-                    ex["data"] = data;
+                    multi_data.push_back(rand_bytes(size_t(tp->nbytes)));
+                    WlxExtent ex;
+                    ex.name = tp->name; ex.mem_offset = 0; ex.size = uint64_t(tp->nbytes);
+                    ex.base_sha = live;
+                    ex.new_sha = sha256_hex(multi_data.back().data(), multi_data.back().size());
+                    ex.data = multi_data.back().data(); ex.data_len = multi_data.back().size();
                     exs.push_back(ex);
                 }
                 if (!ok_build) { run_op("valid.status", "true", "{\"op\":\"engine.status\"}"); continue; }
@@ -747,12 +763,12 @@ int main(int argc, char ** argv) {
                 const T & t = *cand[rng() % cand.size()];
                 std::string live = (t.bclass == "HOST_EXTRA") ? dump_sha(t.name) : std::string(64, '0');
                 if (live.empty()) { run_op("valid.status", "true", "{\"op\":\"engine.status\"}"); continue; }
-                json ex;
-                ex["name"] = t.name; ex["mem_offset"] = 0; ex["size"] = uint64_t(t.nbytes);
-                ex["base_sha"] = live;
                 std::vector<uint8_t> data = rand_bytes(size_t(t.nbytes));
-                ex["new_sha"] = sha256_hex(data.data(), data.size());
-                ex["data"] = data;
+                WlxExtent ex;
+                ex.name = t.name; ex.mem_offset = 0; ex.size = uint64_t(t.nbytes);
+                ex.base_sha = live;
+                ex.new_sha = sha256_hex(data.data(), data.size());
+                ex.data = data.data(); ex.data_len = data.size();
                 if (!write_file_bytes(wlx_path, build_wlx({ex}))) { record("fault.wlxwrite", "any", wlx_path, "<fail>", "any"); continue; }
                 run_op("edge.fault_apply", "false",
                        "{\"op\":\"weights.apply\",\"wlx_file\":\"" + wlx_path + "\",\"fault\":{\"fail_write_at\":0}}");
@@ -806,6 +822,13 @@ int main(int argc, char ** argv) {
                 continue;
             }
             run_op("edge#" + std::to_string(k), "false", line);
+        }
+        } catch (const std::bad_alloc &) {
+            n_ops++;
+            n_viol++;
+            record("oom.skip", "any", "<bad_alloc skipped at op " + std::to_string(n_ops) + ">", "<skipped>", "violation");
+            if (violations.size() < 50) violations.push_back("oom: bad_alloc at op " + std::to_string(n_ops));
+            fprintf(stderr, "drvfuzz: bad_alloc at op %ld -- recorded as skip/violation\n", n_ops);
         }
     }
 

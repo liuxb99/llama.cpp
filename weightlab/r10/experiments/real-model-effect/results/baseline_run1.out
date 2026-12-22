@@ -1,0 +1,8 @@
+driver ready in 30.1s build=9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d
+[baseline] M1 score=False detail=extracted 1.0 vs expected 54 (tol 0.5) gen=64 fp=6f5fefb5bd38 (63s)
+[baseline] M2 score=False detail=extracted 3.0 vs expected 48 (tol 0.5) gen=64 fp=f5d50234bb57 (25s)
+[baseline] R1 score=True detail=first token 'false' vs expected 'false' gen=64 fp=2c3775d7036f (37s)
+[baseline] C1 score=True detail=go test exit=0 gen=400 fp=392679d2f2c5 (131s)
+[baseline] I1 score=True detail=schema OK gen=128 fp=dfd2b6402f7c (76s)
+
+SUMMARY baseline: 3/5 correct -> results/baseline.json

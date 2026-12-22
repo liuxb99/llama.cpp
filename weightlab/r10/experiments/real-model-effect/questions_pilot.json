@@ -1,0 +1,47 @@
+[
+  {
+    "id": "M1",
+    "category": "math",
+    "prompt": "A shop puts an $80 jacket on sale: the price is reduced by 25%. The next day, the new price is reduced by a further 10%. What is the final price in dollars? Reply with only the number, no other text.",
+    "n_predict": 256,
+    "verifier": {"kind": "number", "expected": 54, "tolerance": 0.5}
+  },
+  {
+    "id": "M2",
+    "category": "math",
+    "prompt": "If 3x + 7 = 25, what is the value of x^2 + 2x? Reply with only the number, no other text.",
+    "n_predict": 256,
+    "verifier": {"kind": "number", "expected": 48, "tolerance": 0.5}
+  },
+  {
+    "id": "R1",
+    "category": "reasoning",
+    "prompt": "All Zorps are Blimps. No Blimps are Crimps. Based on these two facts, is the statement 'Some Zorps are Crimps' TRUE or FALSE? Reply with only TRUE or FALSE.",
+    "n_predict": 64,
+    "verifier": {"kind": "true_false", "expected": "false"}
+  },
+  {
+    "id": "C1",
+    "category": "code",
+    "prompt": "The following Go function SumEvens is supposed to return the sum of all even numbers in a slice, but it has a bug. Fix the bug. Reply with only the corrected complete function inside a ```go code block.\n\n```go\npackage main\n\n// SumEvens returns the sum of all even numbers in nums.\nfunc SumEvens(nums []int) int {\n\ttotal := 0\n\tfor i := 0; i <= len(nums); i++ {\n\t\tif nums[i]%2 == 0 {\n\t\t\ttotal += nums[i]\n\t\t}\n\t}\n\treturn total\n}\n```",
+    "n_predict": 400,
+    "verifier": {
+      "kind": "go_test",
+      "function": "SumEvens",
+      "go_test": "package main\n\nimport \"testing\"\n\nfunc TestSumEvens(t *testing.T) {\n\tcases := []struct {\n\t\tin   []int\n\t\twant int\n\t}{\n\t\t{[]int{1, 2, 3, 4, 6}, 12},\n\t\t{[]int{}, 0},\n\t\t{[]int{-2, 3, 4}, 2},\n\t\t{[]int{2, 4, 6}, 12},\n\t}\n\tfor _, c := range cases {\n\t\tif got := SumEvens(c.in); got != c.want {\n\t\t\tt.Errorf(\"SumEvens(%v) = %d, want %d\", c.in, got, c.want)\n\t\t}\n\t}\n}\n"
+    }
+  },
+  {
+    "id": "I1",
+    "category": "instruction",
+    "prompt": "Describe one major world city as a JSON object with exactly these three keys: \"name\" (a string), \"population\" (an integer, between 1000000 and 20000000), \"continent\" (exactly one of: \"Asia\", \"Europe\", \"Africa\", \"North America\", \"South America\"). Reply with only the JSON object, no other text.",
+    "n_predict": 128,
+    "verifier": {
+      "kind": "json_schema",
+      "keys": {"name": "str", "population": "int", "continent": "str"},
+      "exact_keys": true,
+      "ranges": {"population": [1000000, 20000000]},
+      "enums": {"continent": ["Asia", "Europe", "Africa", "North America", "South America"]}
+    }
+  }
+]

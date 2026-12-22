@@ -1,0 +1,10 @@
+driver ready in 39.7s build=9549e74190ee81b5c75a3a5caf38bd6086348295cfaa1253fa04028fa8bd7c5d
+edit payload: {"tensor": "blk.0.ffn_gate_exps.weight", "shape": [2048, 512, 256], "n_experts": 2048, "expert_bytes": 69632, "total_bytes": 142606336, "src_expert": 199, "dst_expert": 7, "src_sha256": "efa5683f5c702e432c485cc8139a1cb4fc067a37a859f4faa886e2fcd9edb11c", "orig_dst_sha256": "a1a5e550482f68453c2de2b3eeba771643ec05a7d709e1fa043c8285811a50b2", "payload_sha256": "3bca575d0ff61783e53abffc17f0e26520e00b9cd9bcfbe219a3e6248d645beb"}
+apply_full: {"generation": 1, "nbytes": 142606336, "ok": true, "op": "weights.apply_full", "readback_sha": "3bca575d0ff61783e53abffc17f0e26520e00b9cd9bcfbe219a3e6248d645beb", "request_id": "rme-apply", "t_clear": 10.413500010967255, "t_readback": 42.86980003118515, "t_sync": 0.002200007438659668, "t_write": 8.878799974918365, "tainted": false, "tensor": "blk.0.ffn_gate_exps.weight", "verify": "output_only", "
+[edit] M1 score=True detail=expected 54 appears as standalone number gen=256 fp=6708c13acd68 (53s)
+[edit] M2 score=True detail=expected 48 appears as standalone number gen=256 fp=4f9ad7d6089b (26s)
+[edit] R1 score=True detail=first token 'false' vs expected 'false' gen=64 fp=195e7b79fcb8 (10s)
+[edit] C1 score=True detail=go test exit=0 gen=400 fp=151d74dfc055 (44s)
+[edit] I1 score=False detail=no JSON object found gen=128 fp=f4681e13122e (13s)
+
+SUMMARY edit: 4/5 correct -> results/edit_e199to7_L0.json

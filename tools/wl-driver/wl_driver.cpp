@@ -1696,6 +1696,11 @@ int main(int argc, char ** argv) {
         // catch (parse + final dump sit outside it) and killed the driver with
         // terminate/0xC0000409 at op ~820 of the real-GGUF cpu-safe leg. Now
         // parse failures and OOM degrade to {ok:false,error} instead of dying.
+        // An OUTER last-resort guard (added after run6 still died at op ~1771)
+        // catches anything that throws outside the inner handlers — including
+        // a second bad_alloc thrown while building the inner catch's message —
+        // and emits a pre-literal marker with no further allocation.
+        try {
         json req;
         bool parsed = false, is_obj = false;
         std::string op;
@@ -1709,18 +1714,17 @@ int main(int argc, char ** argv) {
             continue;
         }
         if (!parsed) {
-            std::cout << json({{"ok", false}, {"error", "parse_error"}}).dump() << std::endl;
+            std::cout << "{\"ok\":false,\"error\":\"parse_error\"}" << std::endl;
             continue;
         }
         if (!is_obj) {
-            std::cout << json({{"ok", false}, {"error", "bad_json"}}).dump() << std::endl;
+            std::cout << "{\"ok\":false,\"error\":\"bad_json\"}" << std::endl;
             continue;
         }
         json rid;
-        if (req.contains("request_id")) rid["request_id"] = req["request_id"];
-
         json resp;
         try {
+            if (req.contains("request_id")) rid["request_id"] = req["request_id"];
             if (op == "weights.caps")           { resp = {{"op", op}, {"ok", true}}; resp.update(op_weights_caps(d)); }
             else if (op == "weights.read")      { resp = {{"op", op}}; resp.update(op_weights_read(d, req)); }
             else if (op == "weights.apply")     { resp = {{"op", op}}; resp.update(op_weights_apply(d, req)); }
@@ -1739,17 +1743,22 @@ int main(int argc, char ** argv) {
             } else {
                 resp = {{"op", op}, {"ok", false}, {"error", "unknown_op"}};
             }
+            for (auto & [k, v] : rid.items()) resp[k] = v;
         } catch (const std::exception & ex) {
-            resp = {{"op", op}, {"ok", false}, {"error", std::string("exception: ") + ex.what()}};
+            resp = {{"op", op}, {"ok", false}, {"error", "exception"}};
+            (void) ex;
         }
         try {
-            for (auto & [k, v] : rid.items()) resp[k] = v;
             std::cout << resp.dump() << std::endl;
         } catch (const std::exception &) {
             // Response serialization ran out of memory: degrade to a tiny
             // marker instead of terminating. Large weights.read return_data
             // payloads are the usual trigger.
-            std::cout << "{\"ok\":false,\"error\":\"out_of_memory\"}" << std::endl;
+            fputs("{\"ok\":false,\"error\":\"out_of_memory\"}\n", stdout);
+        }
+        } catch (const std::exception &) {
+            // Last-resort guard: no allocation in this handler.
+            fputs("{\"ok\":false,\"error\":\"out_of_memory\"}\n", stdout);
         }
     }
 

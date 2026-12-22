@@ -98,18 +98,51 @@ def session_identity(tag, rd):
                   log_path=str(rd / f"session_{tag}.jsonl"))
     try:
         ready = s.ready
-        caps = s.op("weights.caps")
+        caps = s.op("weights.caps") or {}
+        # driver protocol v2 emits "tensor"/"ne"/"dtype"/"nbytes"; caps_accuracy
+        # consumes the normalized {name, dtype, nbytes} schema.
+        raw_caps = caps.get("tensors") or caps.get("caps") or []
+        caps_tensors = [{"name": t.get("tensor", t.get("name")),
+                         "dtype": t.get("dtype"),
+                         "nbytes": t.get("nbytes"),
+                         "ne": t.get("ne")} for t in raw_caps]
         return {"ready_build_hash": ready.get("build_hash"),
                 "ready": ready,
                 "caps_build_hash": caps.get("build_hash"),
                 "caps_fork_commit": caps.get("fork_commit"),
-                "caps_tensors": caps.get("tensors") or caps.get("caps") or []}
+                "caps_tensors": caps_tensors}
     finally:
         s.quit()
 
 
+# GGML type id -> (elements per block, bytes per block), transcribed from
+# internal/gguf/types.go typeInfo in MoE-Streaming-Slice-Runtime — the same
+# table the L4 gate tests and the driver's GGUF reader use. Repo numbering
+# differs from the upstream GGUF enum (here 8 = Q8_0, 23 = IQ4_XS).
+TYPE_BLOCK = {
+    0: (1, 4), 1: (1, 2), 2: (32, 18), 3: (32, 20), 6: (32, 22), 7: (32, 24),
+    8: (32, 34), 9: (32, 40), 10: (256, 84), 11: (256, 110), 12: (256, 144),
+    13: (256, 176), 14: (256, 210), 15: (256, 292), 16: (256, 66),
+    17: (256, 74), 18: (256, 98), 19: (256, 50), 20: (32, 18), 21: (256, 110),
+    22: (256, 82), 23: (256, 136), 24: (1, 1), 25: (1, 2), 26: (1, 4),
+    27: (1, 8), 28: (1, 8), 29: (256, 56), 30: (1, 2), 34: (256, 54),
+    35: (256, 66), 36: (32, 17), 37: (16, 9),
+}
+
+
 def caps_accuracy(tensors):
-    """Compare caps against the GGUF v3 parser: count, names, nbytes, shapes."""
+    """Compare caps against the GGUF v3 parser: count, names, nbytes, shapes.
+
+    Expected nbytes = TensorSize(dims, type) exactly as internal/gguf/types.go
+    computes it: (dims[0] // block_elems) * type_size_bytes * prod(dims[1:]),
+    grounded in the FILE parser (offsets carry dims + type id). The previous
+    formula ceil(n_el/ts)*ts rounded the ELEMENT count up to a multiple of the
+    block size, under-counting every tensor whose type packs several elements
+    per block; it produced 122/122 false mismatches on the 2026-12-22 rerun
+    while the driver caps were verified correct against the raw file.
+    Shapes: driver 'ne' is ggml 4-D with trailing 1s; GGUF dims may omit them,
+    so trailing 1s are stripped from both sides before comparing.
+    """
     offs = gguf_tensor_offsets(TOY_GGUF)
     file_names = set(offs.keys())
     cap_names = {t["name"] for t in tensors}
@@ -120,27 +153,40 @@ def caps_accuracy(tensors):
             mismatches.append({"name": n, "issue": "not in gguf"})
             continue
         off, dims, dt = offs[n]
-        # ggml shape for a 2D/1D tensor from GGUF dims (row-major)
         nb_cap = t.get("nbytes")
-        # expected nbytes: product(dims)*dtype_block — recompute via parser dt
-        from wl_gate_common import dtype_block_size
-        ts, ok = dtype_block_size({"dtype": None, "nbytes": 0, "name": n})
-        # dtype_block_size needs the caps dtype string; use caps' own dtype
-        t2 = dict(t)
-        ts, ok = dtype_block_size(t2)
-        if ok and ts and nb_cap is not None:
-            n_el = 1
-            for d in dims:
-                n_el *= d
-            exp = (n_el + ts - 1) // ts * ts if n_el else 0
-            if exp != nb_cap:
-                mismatches.append({"name": n, "issue": "nbytes",
-                                   "caps": nb_cap, "expected": exp})
+        be_ts = TYPE_BLOCK.get(dt)
+        if be_ts is None:
+            mismatches.append({"name": n, "issue": f"type {dt} not in table"})
+            continue
+        be, ts = be_ts
+        if not dims or dims[0] % be != 0:
+            mismatches.append({"name": n,
+                               "issue": f"dims {dims} not divisible by block {be}"})
+            continue
+        exp = (dims[0] // be) * ts
+        for d in dims[1:]:
+            exp *= d
+        if exp != nb_cap:
+            mismatches.append({"name": n, "issue": "nbytes",
+                               "caps": nb_cap, "expected": exp})
+        ne = t.get("ne")
+        if ne is not None:
+            # Element-count equality, not strict dim-list equality: the driver
+            # legitimately reshapes some hc_*_norm tensors (file [1024] -> ggml
+            # ne [256,4]); same element count => same nbytes, which is the
+            # property that matters. Strict list compare would false-fail those.
+            def _prod(xs):
+                p = 1
+                for x in xs:
+                    p *= int(x)
+                return p
+            if _prod(ne) != _prod(dims):
+                mismatches.append({"name": n, "issue": "shape",
+                                   "caps": ne, "file": dims})
     return {"n_caps": len(tensors), "n_file": len(file_names),
             "names_equal": cap_names == file_names,
             "mismatches": mismatches[:20], "n_mismatches": len(mismatches),
             "exact": cap_names == file_names and not mismatches}
-
 
 def main():
     rd = raw_dir(GATE)

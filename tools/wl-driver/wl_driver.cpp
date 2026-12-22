@@ -577,6 +577,45 @@ static std::string hex_encode(const uint8_t * p, size_t n) {
     return s;
 }
 
+// R10 G-A1-1: caps enumerates file_only manifest tensors (indexer, later
+// shards); weights.read of them must not dead-end at unknown_tensor — serve
+// the bytes straight from the GGUF file. Returns {"error":...} or a full
+// per-extent entry (data_hex included when return_data).
+static json read_file_only_extent(Driver & d, const std::string & name,
+                                  uint64_t mem_off, uint64_t size, bool return_data) {
+    for (const auto & sp : shard_paths_of(d.model_path)) {
+        gguf_init_params gip; gip.no_alloc = true; gip.ctx = nullptr;
+        gguf_context * g = gguf_init_from_file(sp.c_str(), gip);
+        if (!g) continue;
+        const int64_t n = gguf_get_n_tensors(g);
+        int64_t hit = -1, off = 0, tsz = 0;
+        for (int64_t i = 0; i < n; i++) {
+            const char * tn = gguf_get_tensor_name(g, i);
+            if (tn && name == tn) { hit = i; off = gguf_get_tensor_offset(g, i);
+                                    tsz = gguf_get_tensor_size(g, i); break; }
+        }
+        gguf_free(g);
+        if (hit < 0) continue;
+        if (size > uint64_t(tsz) || mem_off > uint64_t(tsz) - size)
+            return {{"error", "out_of_bounds"}, {"nbytes", tsz}};
+        std::vector<uint8_t> buf(static_cast<size_t>(size));
+        bool rd = true;
+        if (size) {
+            std::ifstream f(sp, std::ios::binary);
+            f.seekg(static_cast<std::streamoff>(int64_t(off) + int64_t(mem_off)));
+            f.read(reinterpret_cast<char *>(buf.data()), std::streamsize(size));
+            rd = f.gcount() == std::streamsize(size);
+        }
+        if (!rd) return {{"error", "file_read_failed"}};
+        json entry = {{"tensor", name}, {"mem_offset", mem_off}, {"size", size},
+                      {"sha256", sha256_hex(buf.data(), buf.size())},
+                      {"source", "file_only"}};
+        if (return_data) entry["data_hex"] = hex_encode(buf.data(), buf.size());
+        return entry;
+    }
+    return {{"error", "unknown_tensor"}};
+}
+
 json op_weights_read(Driver & d, const json & req) {
     const bool returnData = req.contains("return_data") && req["return_data"].is_boolean()
                                 && req["return_data"].get<bool>();
@@ -612,8 +651,15 @@ json op_weights_read(Driver & d, const json & req) {
         if (e.contains("size") && e["size"].is_number() && e["size"].get<int64_t>() < 0)
             return {{"ok", false}, {"error", "negative_size"}, {"tensor", name}};
         auto it = d.disc.tensors.find(name);
-        if (it == d.disc.tensors.end())
-            return {{"ok", false}, {"error", "unknown_tensor"}, {"tensor", name}};
+        if (it == d.disc.tensors.end()) {
+            // R10 G-A1-1: file_only manifest tensor — serve from the GGUF file.
+            json fe = read_file_only_extent(d, name, mem_off, size, returnData);
+            if (fe.contains("error"))
+                return {{"ok", false}, {"error", fe["error"]}, {"tensor", name},
+                        {"nbytes", fe.value("nbytes", int64_t(-1))}};
+            per.push_back(fe);
+            continue;
+        }
         // R10 G-A1-3 / spec weights.read: HOST_EXTRA (repack) tensors refuse reads.
         if (it->second.buffer_class == "HOST_EXTRA")
             return {{"ok", false}, {"error", "buffer_class_extra"}, {"tensor", name}};
@@ -1159,6 +1205,7 @@ json op_memory_clear(Driver & d) {
 
 json op_engine_status(Driver & d) {
     json j;
+    j["ok"]           = true;   // R10 G-A1-1: protocol consistency — every op responds with ok
     j["generation"]   = d.generation;
     j["version_id"]   = d.version_id;
     j["tainted"]      = d.tainted;
@@ -1642,13 +1689,17 @@ int main(int argc, char ** argv) {
             std::cout << json({{"ok", false}, {"error", "parse_error"}}).dump() << std::endl;
             continue;
         }
+        if (!req.is_object()) {
+            std::cout << json({{"ok", false}, {"error", "bad_json"}}).dump() << std::endl;
+            continue;
+        }
         std::string op = req.value("op", "");
         json rid;
         if (req.contains("request_id")) rid["request_id"] = req["request_id"];
 
         json resp;
         try {
-            if (op == "weights.caps")           { resp = {{"op", op}}; resp.update(op_weights_caps(d)); }
+            if (op == "weights.caps")           { resp = {{"op", op}, {"ok", true}}; resp.update(op_weights_caps(d)); }
             else if (op == "weights.read")      { resp = {{"op", op}}; resp.update(op_weights_read(d, req)); }
             else if (op == "weights.apply")     { resp = {{"op", op}}; resp.update(op_weights_apply(d, req)); }
             else if (op == "weights.apply_full"){ resp = {{"op", op}}; resp.update(op_weights_apply_full(d, req)); }

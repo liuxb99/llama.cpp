@@ -100,7 +100,7 @@ struct Sha256 {
         static const char * hx = "0123456789abcdef";
         std::string s;
         for (int i = 0; i < 8; i++)
-            for (int sh = 24; sh >= 0; sh -= 8) s += hx[(h[i] >> sh) & 15];
+            for (int sh = 28; sh >= 0; sh -= 4) s += hx[(h[i] >> sh) & 15];
         return s;
     }
 };
@@ -147,6 +147,12 @@ static std::vector<uint8_t> build_wlx(const std::vector<json> & extents) {
         put_u(out, e["size"].get<uint64_t>(), 4);
         const std::string bs = e["base_sha"].get<std::string>();
         const std::string ns = e["new_sha"].get<std::string>();
+        if (bs.size() != 64 || ns.size() != 64) {
+            std::string ed = e.dump();
+            fprintf(stderr, "drvfuzz: build_wlx BAD-SHA name=%s bs_len=%zu ns_len=%zu extent=%s\n",
+                    name.c_str(), bs.size(), ns.size(),
+                    ed.size() > 240 ? ed.substr(0, 240).c_str() : ed.c_str());
+        }
         for (int i = 0; i < 32; i++) {
             auto hv = [](const std::string & s, int k) {
                 unsigned v = 0; std::sscanf(s.substr(2*k, 2).c_str(), "%02x", &v); return uint8_t(v);
@@ -184,8 +190,15 @@ struct DriverProc {
         HANDLE pin_r = nullptr, pin_w = nullptr, pout_r = nullptr, pout_w = nullptr;
         if (!CreatePipe(&pin_r, &pin_w, &sa, 0)) return false;
         if (!CreatePipe(&pout_r, &pout_w, &sa, 0)) return false;
-        SetHandleInformation(pin_r, HANDLE_FLAG_INHERIT, 0);
-        SetHandleInformation(pout_w, HANDLE_FLAG_INHERIT, 0);
+        // R10 G-A1-1 fix: clear inherit on the PARENT-side pipe ends only.
+        // The child receives pin_r (its stdin) and pout_w (its stdout) via
+        // STARTUPINFO — those two MUST stay inheritable; pin_w (parent writes
+        // requests) and pout_r (parent reads responses) must not leak in.
+        // Previously this was backwards: the child's stdin handle was invalid,
+        // std::getline failed on the first read, and the driver exited 0
+        // silently before emitting READY ("driver died before ready event").
+        SetHandleInformation(pin_w, HANDLE_FLAG_INHERIT, 0);
+        SetHandleInformation(pout_r, HANDLE_FLAG_INHERIT, 0);
         HANDLE h_err = INVALID_HANDLE_VALUE;
         if (!stderr_log.empty())
             h_err = CreateFileA(stderr_log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
@@ -646,8 +659,21 @@ int main(int argc, char ** argv) {
                 std::vector<json> exs;
                 bool ok_build = true;
                 for (const T * tp : {&t1, &t2}) {
-                    // live sha via dump when HOST_EXTRA, else zero (expect false anyway for none)
-                    std::string live = (tp->bclass == "HOST_EXTRA") ? dump_sha(tp->name) : std::string(64, '0');
+                    // live sha: dump when HOST_EXTRA, else weights.read (works for
+                    // all readable tensors incl. file_only manifest tensors)
+                    std::string live;
+                    if (tp->bclass == "HOST_EXTRA") {
+                        live = dump_sha(tp->name);
+                    } else {
+                        std::string rline, rresp;
+                        if (send(json({{"op", "weights.read"},
+                                {"extents", json::array({{{"tensor", tp->name}, {"mem_offset", 0}, {"size", uint64_t(tp->nbytes)}}})}}).dump(), rresp)) {
+                            try { json rs = json::parse(rresp);
+                                  if (rs.contains("per_extent") && rs["per_extent"].size() == 1)
+                                      live = rs["per_extent"][0].value("sha256", std::string());
+                            } catch (...) {}
+                        }
+                    }
                     if (live.empty()) { ok_build = false; break; }
                     json ex;
                     ex["name"] = tp->name; ex["mem_offset"] = 0; ex["size"] = uint64_t(tp->nbytes);

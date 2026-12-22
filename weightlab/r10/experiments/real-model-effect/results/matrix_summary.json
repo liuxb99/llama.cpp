@@ -1,0 +1,27 @@
+[
+ {
+  "cat": "router",
+  "alpha": 0.25,
+  "tensor": "blk.20.ffn_gate_inp.weight",
+  "src_row": 199,
+  "dst_row": 7,
+  "payload_sha256": "95178aade411cf6a3f53060c77e922e805f8eab597f740ef3e9ad09de9ac4fda",
+  "mix_mode": "F32 linear mix alpha=0.25",
+  "tensor_type": "F32",
+  "correct_rescored": 22,
+  "n": 40,
+  "improved": [],
+  "regressed": [
+   "MD5",
+   "MT1",
+   "CC1",
+   "CC2",
+   "CC3",
+   "IT4"
+  ],
+  "net": -6,
+  "nan_inf": [],
+  "residue_spotcheck_pass": true,
+  "wall_total_s": 1186.2
+ }
+]

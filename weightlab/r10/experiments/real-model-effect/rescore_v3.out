@@ -1,0 +1,52 @@
+  [edit_matrix_attention_a0.25] CC1: True cpp test exit=0
+  [edit_matrix_attention_a0.25] CC2: True cpp test exit=0
+  [edit_matrix_attention_a0.25] CC3: True cpp test exit=0
+edit_matrix_attention_a0.25: 25/40 (re-rescored 3) net=-3 imp=['ID1'] reg=['MD5', 'CD4', 'CT2', 'IT3'] (1.4s)
+edit_matrix_attention_a0.25_v2: 25/40 (re-rescored 0) net=-3 imp=['ID1'] reg=['MD5', 'CD4', 'CT2', 'IT3'] (0.0s)
+  [edit_matrix_attention_a0.5] CC1: True cpp test exit=0
+  [edit_matrix_attention_a0.5] CC2: True cpp test exit=0
+  [edit_matrix_attention_a0.5] CC3: True cpp test exit=0
+edit_matrix_attention_a0.5: 27/40 (re-rescored 3) net=-1 imp=['ID1'] reg=['CT2', 'RD5'] (1.5s)
+edit_matrix_attention_a0.5_v2: 27/40 (re-rescored 0) net=-1 imp=['ID1'] reg=['CT2', 'RD5'] (0.0s)
+  [edit_matrix_attention_a1] CC1: True cpp test exit=0
+  [edit_matrix_attention_a1] CC2: True cpp test exit=0
+  [edit_matrix_attention_a1] CC3: True cpp test exit=0
+edit_matrix_attention_a1: 26/40 (re-rescored 3) net=-2 imp=['ID1'] reg=['MD5', 'RD5', 'RT1'] (1.6s)
+edit_matrix_attention_a1_v2: 26/40 (re-rescored 0) net=-2 imp=['ID1'] reg=['MD5', 'RD5', 'RT1'] (0.0s)
+  [edit_matrix_router_a0.25] CC1: True cpp test exit=0
+  [edit_matrix_router_a0.25] CC2: True cpp test exit=0
+  [edit_matrix_router_a0.25] CC3: True cpp test exit=0
+edit_matrix_router_a0.25: 25/40 (re-rescored 3) net=-3 imp=[] reg=['MD5', 'MT1', 'IT4'] (1.6s)
+edit_matrix_router_a0.25_v2: 25/40 (re-rescored 0) net=-3 imp=[] reg=['MD5', 'MT1', 'IT4'] (0.0s)
+  [edit_matrix_router_a0.5] CC1: True cpp test exit=0
+  [edit_matrix_router_a0.5] CC2: True cpp test exit=0
+  [edit_matrix_router_a0.5] CC3: True cpp test exit=0
+edit_matrix_router_a0.5: 27/40 (re-rescored 3) net=-1 imp=['ID1'] reg=['MD5', 'CD4'] (1.4s)
+edit_matrix_router_a0.5_v2: 27/40 (re-rescored 0) net=-1 imp=['ID1'] reg=['MD5', 'CD4'] (0.0s)
+  [edit_matrix_router_a1] CC1: True cpp test exit=0
+  [edit_matrix_router_a1] CC2: True cpp test exit=0
+  [edit_matrix_router_a1] CC3: True cpp test exit=0
+edit_matrix_router_a1: 26/40 (re-rescored 3) net=-2 imp=['ID1', 'ID4'] reg=['MD5', 'MT1', 'CD4', 'CT2'] (1.5s)
+edit_matrix_router_a1_v2: 26/40 (re-rescored 0) net=-2 imp=['ID1', 'ID4'] reg=['MD5', 'MT1', 'CD4', 'CT2'] (0.0s)
+  [edit_matrix_shared_a0.25] CC1: True cpp test exit=0
+  [edit_matrix_shared_a0.25] CC2: True cpp test exit=0
+  [edit_matrix_shared_a0.25] CC3: True cpp test exit=0
+edit_matrix_shared_a0.25: 23/40 (re-rescored 3) net=-5 imp=['ID4'] reg=['MD5', 'MT1', 'CD4', 'CT2', 'RD2', 'RT1'] (1.4s)
+edit_matrix_shared_a0.25_v2: 23/40 (re-rescored 0) net=-5 imp=['ID4'] reg=['MD5', 'MT1', 'CD4', 'CT2', 'RD2', 'RT1'] (0.0s)
+  [edit_matrix_shared_a0.5] CC1: True cpp test exit=0
+  [edit_matrix_shared_a0.5] CC2: True cpp test exit=0
+  [edit_matrix_shared_a0.5] CC3: True cpp test exit=0
+edit_matrix_shared_a0.5: 27/40 (re-rescored 3) net=-1 imp=['ID1'] reg=['MD5', 'CT2'] (1.5s)
+edit_matrix_shared_a0.5_v2: 27/40 (re-rescored 0) net=-1 imp=['ID1'] reg=['MD5', 'CT2'] (0.0s)
+  [edit_matrix_shared_a1] CC1: True cpp test exit=0
+  [edit_matrix_shared_a1] CC2: True cpp test exit=0
+  [edit_matrix_shared_a1] CC3: True cpp test exit=0
+edit_matrix_shared_a1: 27/40 (re-rescored 3) net=-1 imp=['ID1'] reg=['CD4', 'CT2'] (1.7s)
+edit_matrix_shared_a1_v2: 27/40 (re-rescored 0) net=-1 imp=['ID1'] reg=['CD4', 'CT2'] (0.0s)
+  [edit_r1_expert] CC1: True cpp test exit=0
+  [edit_r1_expert] CC2: True cpp test exit=0
+  [edit_r1_expert] CC3: True cpp test exit=0
+edit_r1_expert: 24/40 (re-rescored 3) net=-4 imp=[] reg=['MD5', 'CD2', 'CD4', 'CT2'] (1.5s)
+
+WROTE D:\AI-llama-cpp\llama-wl-r10-effect\weightlab\r10\experiments\real-model-effect\results\matrix_summary_v2.json
+RESCORE_EXIT=0

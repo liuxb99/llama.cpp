@@ -338,6 +338,25 @@ def _find_tool(name, *fallbacks):
     raise FileNotFoundError(f"{name} not found (tried {fallbacks})")
 
 
+_TOOL_ENV = None
+
+
+def _tool_env():
+    """Env for compiler subprocesses with C:\\msys64\\ucrt64\\bin FIRST on PATH.
+
+    The Hermes shell PATH carries a git-bundle mingw64\\bin ahead of the ucrt64
+    bin; its older libgcc_s_seh-1/libzstd/zlib1 DLLs shadow the ones cc1plus
+    needs, making g++/cc1plus fail silently (rc=1, empty stderr). Prepending
+    the ucrt64 bin restores correct DLL resolution (verified 2026-12-22).
+    """
+    global _TOOL_ENV
+    if _TOOL_ENV is None:
+        env = dict(os.environ)
+        env["PATH"] = r"C:\msys64\ucrt64\bin;" + env.get("PATH", "")
+        _TOOL_ENV = env
+    return _TOOL_ENV
+
+
 def v_rust_test(text, function, rust_test_src):
     code = _extract_code_block(text, ["rust"])
     if code is None or f"fn {function}" not in code:
@@ -353,11 +372,13 @@ def v_rust_test(text, function, rust_test_src):
         rustc = _find_tool("rustc", os.path.expanduser("~/.cargo/bin/rustc.exe"))
         exe = os.path.join(tmp, "sol_test.exe")
         r = subprocess.run([rustc, "--test", "solution_test.rs", "-o", exe],
-                           cwd=tmp, capture_output=True, text=True, timeout=180)
+                           cwd=tmp, capture_output=True, text=True, timeout=180,
+                           env=_tool_env())
         if r.returncode != 0 and not (r.stderr or r.stdout).strip():
             # empty-stderr failure = environment flake (load/contention); retry once
             r = subprocess.run([rustc, "--test", "solution_test.rs", "-o", exe],
-                               cwd=tmp, capture_output=True, text=True, timeout=180)
+                               cwd=tmp, capture_output=True, text=True, timeout=180,
+                               env=_tool_env())
         if r.returncode != 0:
             return False, f"rustc compile failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[-400:]}", code
         r2 = subprocess.run([exe, "--test"], cwd=tmp,
@@ -382,16 +403,24 @@ def v_cpp_test(text, function, cpp_test_src):
         gpp = _find_tool("g++", "C:/msys64/ucrt64/bin/g++.exe")
         exe = os.path.join(tmp, "sol_test.exe")
         r = subprocess.run([gpp, "-std=c++17", "-O0", "main.cpp", "-o", exe],
-                           cwd=tmp, capture_output=True, text=True, timeout=180)
+                           cwd=tmp, capture_output=True, text=True, timeout=180,
+                           env=_tool_env())
         if r.returncode != 0 and not (r.stderr or r.stdout).strip():
             # empty-stderr failure = environment flake (load/contention); retry once
             r = subprocess.run([gpp, "-std=c++17", "-O0", "main.cpp", "-o", exe],
-                               cwd=tmp, capture_output=True, text=True, timeout=180)
+                               cwd=tmp, capture_output=True, text=True, timeout=180,
+                               env=_tool_env())
         if r.returncode != 0:
             return False, f"g++ compile failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[-400:]}", code
         r2 = subprocess.run([exe], cwd=tmp, capture_output=True,
-                            text=True, timeout=60)
+                            text=True, timeout=60, env=_tool_env())
         out = (r2.stdout + r2.stderr).strip()
+        if r2.returncode != 0 and not out:
+            # silent non-zero exit under load (e.g. 0xC0000022 DLL-load flake);
+            # a genuine assert failure prints a message — retry once, silently
+            r2 = subprocess.run([exe], cwd=tmp, capture_output=True,
+                                text=True, timeout=60, env=_tool_env())
+            out = (r2.stdout + r2.stderr).strip()
         return r2.returncode == 0, f"cpp test exit={r2.returncode}", out[-2000:]
     except subprocess.TimeoutExpired:
         return False, "cpp test timeout", ""

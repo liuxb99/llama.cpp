@@ -337,8 +337,12 @@ def v_rust_test(text, function, rust_test_src):
         exe = os.path.join(tmp, "sol_test.exe")
         r = subprocess.run([rustc, "--test", "solution_test.rs", "-o", exe],
                            cwd=tmp, capture_output=True, text=True, timeout=180)
+        if r.returncode != 0 and not (r.stderr or r.stdout).strip():
+            # empty-stderr failure = environment flake (load/contention); retry once
+            r = subprocess.run([rustc, "--test", "solution_test.rs", "-o", exe],
+                               cwd=tmp, capture_output=True, text=True, timeout=180)
         if r.returncode != 0:
-            return False, f"rustc compile failed: {(r.stderr or r.stdout).strip()[-400:]}", code
+            return False, f"rustc compile failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[-400:]}", code
         r2 = subprocess.run([exe, "--test"], cwd=tmp,
                             capture_output=True, text=True, timeout=60)
         out = (r2.stdout + r2.stderr).strip()
@@ -362,8 +366,12 @@ def v_cpp_test(text, function, cpp_test_src):
         exe = os.path.join(tmp, "sol_test.exe")
         r = subprocess.run([gpp, "-std=c++17", "-O0", "main.cpp", "-o", exe],
                            cwd=tmp, capture_output=True, text=True, timeout=180)
+        if r.returncode != 0 and not (r.stderr or r.stdout).strip():
+            # empty-stderr failure = environment flake (load/contention); retry once
+            r = subprocess.run([gpp, "-std=c++17", "-O0", "main.cpp", "-o", exe],
+                               cwd=tmp, capture_output=True, text=True, timeout=180)
         if r.returncode != 0:
-            return False, f"g++ compile failed: {(r.stderr or r.stdout).strip()[-400:]}", code
+            return False, f"g++ compile failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[-400:]}", code
         r2 = subprocess.run([exe], cwd=tmp, capture_output=True,
                             text=True, timeout=60)
         out = (r2.stdout + r2.stderr).strip()

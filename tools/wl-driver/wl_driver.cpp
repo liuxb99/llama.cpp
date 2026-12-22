@@ -682,6 +682,16 @@ json op_weights_read(Driver & d, const json & req) {
 static std::string guard_extent(Driver & d, const WlxExtent & e, std::string & detail) {
     auto it = d.disc.tensors.find(e.name);
     if (it == d.disc.tensors.end()) { detail = "unknown_tensor"; return "unknown_tensor"; }
+    // R10 G-A1-1 run8: cb_eval re-records activation tensors into
+    // disc.tensors after any engine.infer (Discovery::record's emplace
+    // reinserts names the load-time discovery-v2 filter removed, e.g.
+    // ffn_moe_logits-0 @1024B on Qwen4-35B-A3B). caps is the authoritative
+    // edit surface: reject extents on tensors outside it (not a GGUF manifest
+    // name, or not WEIGHTS buffer usage) so the caps/apply membership
+    // invariant holds for the whole session, not just until the first infer.
+    if (!d.disc.gguf_names.count(e.name) || !it->second.weights_usage) {
+        detail = "unknown_tensor"; return "unknown_tensor";
+    }
     ggml_tensor * t = it->second.t;
     const WeightInfo & wi = it->second;
     int64_t nb = ggml_nbytes(t);
@@ -766,6 +776,46 @@ static int64_t private_total_bytes(const Driver & d) {
     size_t total = 0;
     for (const auto & kv : d.disc.tensors) total += kv.second.priv_size;
     return int64_t(total);
+}
+
+// R10 G-A1-1 root-cause fix: memory.clear releases every private COW copy
+// and restores tensors to their original mmap state. Private copies were
+// previously freed only at teardown, so real-GGUF fuzz legs accumulated
+// them without bound (run6: driver bad_alloc at ~op 1771 with 3.9GB priv;
+// run7 leg3: drvfuzz died at ~op 1840 under memory pressure; extra-whole
+// projection ~14GB at 10k ops on a 32GB host). The fuzz mix sends
+// memory.clear on ~6% of valid ops, so release-on-clear keeps the private
+// ledger in a bounded band instead of a monotonic climb.
+//
+// Safety audit (2026-12-22):
+// - drvfuzz expect_for() is class-based (HOST_EXTRA or not); no cross-op
+//   tensor-value tracking, so restoration is invisible to protocol checks.
+// - gate_a1_7.py S3 checks kv_tokens == 0 after clear — KV only, unaffected.
+// - gate_a3_5.py ledger deltas are measured without an intervening clear.
+// - Device tensors never get a host priv copy (ensure_private_copy early-
+//   returns for non-host buffers), so they are skipped by the priv guard.
+// - infer's reset=true path (KV-only reset) deliberately does NOT call this.
+static int release_private_copies(Driver & d) {
+    int n = 0;
+    for (auto & kv : d.disc.tensors) {
+        WeightInfo & wi = kv.second;
+        if (!wi.priv) continue;
+        ggml_tensor * t = wi.t;
+        if (t && wi.orig_data) {
+            t->data = wi.orig_data; // restore the mmap pointer
+            for (auto & kv2 : d.disc.tensors) {
+                ggml_tensor * v = kv2.second.t;
+                if (v && v != t && v->view_src == t)
+                    v->data = wi.orig_data + v->view_offs; // re-base views back
+            }
+        }
+        ggml_aligned_free(wi.priv, wi.priv_size);
+        wi.priv = nullptr;
+        wi.priv_size = 0;
+        wi.orig_data = nullptr;
+        n++;
+    }
+    return n;
 }
 
 // R10 G-A1-3 fix (2026-12-22): CPU_REPACK buffers ship get_tensor = nullptr
@@ -964,6 +1014,11 @@ json op_weights_apply_full(Driver & d, const json & req) {
     std::string name = req["tensor"].get<std::string>();
     auto it = d.disc.tensors.find(name);
     if (it == d.disc.tensors.end())
+        return {{"ok", false}, {"error", "unknown_tensor"}, {"tensor", name}};
+    // R10 G-A1-1 run8: same edit-surface invariant as guard_extent — reject
+    // cb_eval-re-recorded activations (in disc.tensors after an engine.infer
+    // but outside the caps/edit surface: not a GGUF manifest WEIGHTS tensor).
+    if (!d.disc.gguf_names.count(name) || !it->second.weights_usage)
         return {{"ok", false}, {"error", "unknown_tensor"}, {"tensor", name}};
     if (d.tainted)
         return {{"ok", false}, {"error", "tainted"}, {"tainted", true}};
@@ -1207,7 +1262,10 @@ json op_lora_load(Driver & d, const json & req) {
 
 json op_memory_clear(Driver & d) {
     double t_clear = d.clear_memory_timed();
-    return {{"ok", true}, {"clears_total", d.clears_total}, {"t_clear", t_clear}};
+    // R10 G-A1-1: also release private COW copies (see release_private_copies).
+    int priv_released = release_private_copies(d);
+    return {{"ok", true}, {"clears_total", d.clears_total}, {"t_clear", t_clear},
+            {"priv_released", priv_released}, {"priv_total_bytes", private_total_bytes(d)}};
 }
 
 json op_engine_status(Driver & d) {

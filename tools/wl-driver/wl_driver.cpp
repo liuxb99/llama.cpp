@@ -349,10 +349,407 @@ struct Discovery {
     }
 };
 
-bool cb_eval_scan(struct ggml_tensor * t, bool /*ask*/, void * user_data) {
+// ---------------------------------------------------------------- W2 trace --
+// R11 W2 (T-5): routing / activation capture through the existing cb_eval
+// hook. cb_eval fires for every node of every graph (ggml-backend.cpp
+// callback_eval: ask=true walks the graph requesting data views, each segment
+// is then computed + synchronised and cb(t, ask=false) delivers ready data).
+// When armed, tensors whose names match "<kind>-<layer>" are copied out
+// host-side at their ask=false callback. The callback must return true in
+// both phases: returning false at ask=false aborts the scheduler's remaining
+// splits. Honest-skip policy: tensors on a non-host buffer (device memory at
+// ngl>0) are counted in n_skip_nonhost instead of silently dropped; at ngl=0
+// (the W2 acceptance configuration) every tensor is host-resident.
+// R11 W2 crash diagnosis: unbuffered stderr checkpoints (survive hard
+// crashes; the stdio pipe buffer does not).
+#define CKPT(s)     do { fprintf(stderr, "CKPT %s\n", (s)); fflush(stderr); } while (0)
+#define CKPTI(s, v) do { fprintf(stderr, "CKPT %s %lld\n", (s), (long long)(v)); fflush(stderr); } while (0)
+
+struct TraceChunk {
+    int64_t ne[GGML_MAX_DIMS]{};
+    int type = 0;
+    std::vector<uint8_t> bytes; // C-order, native element type
+};
+
+struct TraceCapture {
+    bool armed = false;
+    bool routing = false;
+    bool act = false;
+    std::string site;        // R11 W2: trace.act site filter ("ffn_inp"|"l_last")
+    std::string out_routing; // R11 W2: JSONL flush path (trace.routing "out")
+    std::string out_act_dir; // R11 W2: .npy flush directory (trace.act "out")
+    int64_t max_tokens = -1; // R11 W2: token-axis cap (-1 = unlimited)
+    std::string prompt_id;   // R11 W2: first 16 hex of prompt_tokens_sha; stamped into routing records
+    std::set<int> layers; // empty = every layer
+    // name -> capture events. trace.read concatenates chunks along the token
+    // axis and writes one .npy per name.
+    std::map<std::string, std::vector<TraceChunk>> data;
+    int64_t n_captures = 0;
+    int64_t n_bytes = 0;
+    int64_t n_skip_nonhost = 0;
+    double t_capture_ms = 0.0;
+
+    void reset_buffers() {
+        data.clear();
+        n_captures = 0;
+        n_bytes = 0;
+        n_skip_nonhost = 0;
+        t_capture_ms = 0.0;
+    }
+};
+
+static TraceCapture g_tr;
+
+// "<kind>-<layer>" -> (kind, layer). Weight names ("blk.0.ffn_up.weight")
+// carry no integer suffix and are rejected here, so only cb-named activation
+// tensors are ever considered.
+static bool trace_split_name(const char * name, std::string & kind, int & il) {
+    const char * dash = strrchr(name, '-');
+    if (!dash || dash == name) return false;
+    char * end = nullptr;
+    const long v = strtol(dash + 1, &end, 10);
+    if (!end || *end != '\0' || v < 0 || v > 4095) return false;
+    kind.assign(name, size_t(dash - name));
+    il = int(v);
+    return true;
+}
+
+static bool trace_wants(const std::string & kind, int il) {
+    if (!g_tr.armed) return false;
+    if (!g_tr.layers.empty() && !g_tr.layers.count(il)) return false;
+    const bool is_routing = kind == "ffn_moe_topk" || kind == "ffn_moe_probs" ||
+                            kind == "ffn_moe_probs_biased" || kind == "ffn_moe_weights" ||
+                            kind == "ffn_moe_logits" || kind == "ffn_moe_argsort";
+    const bool is_act = kind == "l_last" || kind == "ffn_inp";
+    if (is_act && !g_tr.site.empty() && g_tr.site != kind) return false; // R11 W2: trace.act site filter
+    return (is_routing && g_tr.routing) || (is_act && g_tr.act);
+}
+
+// Token axis for concatenation: the last dimension that grows with tokens.
+// l_last is [n_embd, hc, T]; ffn_moe_weights is [1, n_used, T]; everything
+// else captured here is [x, T] (topk ids, probs, logits, ffn input).
+static int trace_concat_axis(const std::string & kind) {
+    if (kind == "l_last" || kind == "ffn_moe_weights") return 2;
+    return 1;
+}
+
+// Copy one tensor out host-side, honouring strided views (the argsort top-k
+// result is a view whose rows stride by n_expert). Contiguous tensors take a
+// single backend get; strided ones are copied per dim-0 span.
+static bool trace_capture_tensor(struct ggml_tensor * t, TraceChunk & out) {
+    if (!t->buffer || !ggml_backend_buffer_is_host(t->buffer)) return false;
+    for (int i = 0; i < GGML_MAX_DIMS; i++) out.ne[i] = t->ne[i];
+    out.type = int(t->type);
+    const int64_t ts = ggml_type_size(t->type);
+    int rank = 1;
+    for (int i = 1; i < GGML_MAX_DIMS; i++) if (t->ne[i] > 1) rank = i + 1;
+    // R11 W2 fix (score->act crash): dim 0 must always be counted. The old
+    // code started `expect` at ts and dropped every ne[i]==1 dim, so a T=1
+    // decode capture of a [n_embd, 1] tensor resized the chunk to ts bytes
+    // only -- trace_concat's memcpy then over-read ~4 KiB from a 2-byte heap
+    // buffer (AV once a prior engine.score shifted the heap layout).
+    bool contig = true;
+    int64_t expect = t->ne[0] * ts;
+    for (int i = 1; i < rank; i++) {
+        if (t->ne[i] <= 1) continue;
+        if (t->nb[i] != expect) { contig = false; break; }
+        expect *= t->ne[i];
+    }
+    if (contig) {
+        out.bytes.resize(size_t(expect));
+        ggml_backend_tensor_get(t, out.bytes.data(), 0, size_t(expect));
+        return true;
+    }
+    // strided: iterate the outer dims with their own strides, copying each
+    // contiguous dim-0 span into a dense C-order buffer.
+    int64_t total = t->ne[0] * ts;
+    for (int i = 1; i < rank; i++) total *= t->ne[i];
+    out.bytes.resize(size_t(total));
+    std::vector<int64_t> pos(rank, 0);
+    int64_t out_off = 0; // BYTES (old code advanced it by elements -> row overlap)
+    for (;;) {
+        int64_t in_off = 0;
+        for (int i = 1; i < rank; i++) in_off += pos[i] * t->nb[i];
+        const int64_t span = t->ne[0] * ts;
+        ggml_backend_tensor_get(t, out.bytes.data() + size_t(out_off), size_t(in_off),
+                                size_t(span));
+        out_off += span;
+        int i = 1;
+        while (i < rank) {
+            if (++pos[i] < t->ne[i]) break;
+            pos[i] = 0;
+            i++;
+        }
+        if (i >= rank) break; // wrapped past the last dim
+    }
+    return true;
+}
+
+bool cb_eval_scan(struct ggml_tensor * t, bool ask, void * user_data) {
+    // R11 W2 (T-5): trace capture intercept. Both phases return true so the
+    // scheduler's split loop stays alive; the copy happens at ask=false when
+    // the node's data is computed and synchronised.
+    if (g_tr.armed && t->name && t->name[0]) {
+        std::string kind;
+        int il = -1;
+        if (trace_split_name(t->name, kind, il) && trace_wants(kind, il)) {
+            if (ask) return true; // request this node's data view
+            const double tw = now_ms();
+            TraceChunk ch;
+            if (trace_capture_tensor(t, ch)) {
+                g_tr.data[t->name].push_back(std::move(ch));
+                g_tr.n_captures++;
+                g_tr.n_bytes += int64_t(ch.bytes.size());
+            } else {
+                g_tr.n_skip_nonhost++; // device-resident tensor: honest skip
+            }
+            g_tr.t_capture_ms += since_ms(tw);
+            return true;
+        }
+    }
     Discovery * d = static_cast<Discovery*>(user_data);
     Discovery::scan(t, d);
     return false; // never request host copies, never break the graph walk
+}
+
+// ---- R11 W2 (T-5): flush armed capture buffers to their out paths ----
+// trace.routing / trace.act set their out path at arm time; the next
+// engine.infer / engine.score calls trace_flush() after the MTP fold, which
+// writes the files and disarms. This keeps the op protocol to exactly the
+// three spec'd commands (the kickoff's trace.arm/trace.read pair folds into
+// arm-with-out + auto-flush). max_tokens truncates the token axis.
+static const char * trace_npy_descr(int ggml_type) {
+    switch (ggml_type) {
+        case GGML_TYPE_F32: return "<f4";
+        case GGML_TYPE_F16: return "<f2";
+        case GGML_TYPE_I32: return "<i4";
+        case GGML_TYPE_I64: return "<i8";
+        default:            return nullptr;
+    }
+}
+
+// Concatenate one tensor's chunks along the token axis (the innermost dim, so
+// whole-chunk prefixes are byte-prefixes). Truncates to g_tr.max_tokens.
+// Returns false when chunks disagree on type or non-token dims.
+static bool trace_concat(const std::string & kind, const std::vector<TraceChunk> & chunks,
+                         int64_t ne_out[GGML_MAX_DIMS], int & type_out,
+                         std::vector<uint8_t> & bytes_out, int64_t & tokens_out,
+                         bool & truncated_out) {
+    truncated_out = false;
+    if (chunks.empty()) return false;
+    const int axis = trace_concat_axis(kind);
+    int rank = axis + 1; // a T=1 capture still has the token dim present
+    for (int i = 1; i < GGML_MAX_DIMS; i++) if (chunks[0].ne[i] > 1) rank = i + 1;
+    type_out = chunks[0].type;
+    for (const auto & ch : chunks) {
+        if (ch.type != type_out) return false;
+        for (int i = 0; i < GGML_MAX_DIMS; i++)
+            if (i != axis && ch.ne[i] != chunks[0].ne[i]) return false;
+    }
+    int64_t total_T = 0;
+    for (const auto & ch : chunks) total_T += ch.ne[axis];
+    const int64_t keep_T = (g_tr.max_tokens >= 0 && total_T > g_tr.max_tokens)
+                         ? g_tr.max_tokens : total_T;
+    truncated_out = keep_T < total_T;
+    int64_t per_tok = 1;
+    for (int i = 0; i < rank; i++) if (i != axis) per_tok *= chunks[0].ne[i];
+    const int64_t esz = ggml_type_size(ggml_type(type_out));
+    bytes_out.resize(size_t(keep_T) * size_t(per_tok) * size_t(esz));
+    size_t dst = 0;
+    int64_t seen = 0;
+    for (const auto & ch : chunks) {
+        const int64_t take = std::min<int64_t>(ch.ne[axis], keep_T - seen);
+        if (take <= 0) break;
+        const size_t nbytes = size_t(take) * size_t(per_tok) * size_t(esz);
+        memcpy(bytes_out.data() + dst, ch.bytes.data(), nbytes);
+        dst += nbytes;
+        seen += take;
+        if (seen >= keep_T) break;
+    }
+    for (int i = 0; i < GGML_MAX_DIMS; i++) ne_out[i] = chunks[0].ne[i];
+    ne_out[axis] = keep_T;
+    tokens_out = keep_T;
+    return true;
+}
+
+// Write one .npy v1.0 file (little-endian). Per numpy 2.x's reader the v1.0
+// header length is a uint16 (_header_size_info[(1,0)] == ('<H','latin1')), so
+// the layout is magic(6) + ver(2) + hlen(2) + header + data. The header dict
+// is space-padded and terminated by a newline LAST (numpy's own writer
+// convention): a newline right after the dict turns the pad spaces into an
+// "unexpected indent" line that breaks ast.literal_eval. Padded so that
+// (10 + hlen) % 64 == 0.
+static bool trace_write_npy(const std::string & path, const char * descr,
+                            const int64_t * shape, int rank, const std::vector<uint8_t> & bytes) {
+    std::string hdr = "{'descr': '" + std::string(descr) + "', 'fortran_order': True, 'shape': (";
+    for (int i = 0; i < rank; i++) {
+        hdr += std::to_string(shape[i]);
+        hdr += ','; // trailing comma: numpy 1-tuple syntax
+    }
+    hdr += ")}";
+    const size_t body = hdr.size() + 1;                       // + trailing "\n"
+    const size_t pad = (64 - ((10 + body) % 64)) % 64;        // (10 + hlen) % 64 == 0
+    hdr.append(pad, ' ');
+    hdr.push_back('\n');
+    FILE * f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    static const uint8_t magic[6] = { 0x93, 'N', 'U', 'M', 'P', 'Y' };
+    static const uint8_t ver[2]   = { 1, 0 };
+    const uint16_t hlen = uint16_t(hdr.size());
+    fwrite(magic, 1, 6, f);
+    fwrite(ver, 1, 2, f);
+    fwrite(&hlen, 2, 1, f);
+    fwrite(hdr.data(), 1, hdr.size(), f);
+    fwrite(bytes.data(), 1, bytes.size(), f);
+    fclose(f);
+    return true;
+}
+
+static void trace_mkdir(const std::string & path) {
+#ifdef _WIN32
+    CreateDirectoryA(path.c_str(), nullptr); // no-op when it already exists
+#endif
+    (void) path;
+}
+
+// Flush + disarm. Called by engine.infer / engine.score whenever g_tr.armed.
+// Writes the routing JSONL and/or the act .npy files, then clears all state
+// so the next arm starts from a clean ledger.
+static json trace_flush() {
+    CKPT("flush:enter");
+    json rep = {{"ok", true}};
+    json errors = json::array();
+    bool truncated = false;
+
+    // ---- routing: one JSONL record per (layer, token) ----
+    if (!g_tr.out_routing.empty() && g_tr.routing) {
+        std::map<int, std::map<std::string, std::vector<TraceChunk> *>> by_layer;
+        for (auto & kv : g_tr.data) {
+            std::string kind; int il = -1;
+            if (!trace_split_name(kv.first.c_str(), kind, il)) continue;
+            if (kind == "ffn_moe_topk" || kind == "ffn_moe_weights" || kind == "ffn_moe_probs")
+                by_layer[il][kind] = &kv.second;
+        }
+        const size_t slash = g_tr.out_routing.find_last_of("/\\");
+        if (slash != std::string::npos && slash > 0) trace_mkdir(g_tr.out_routing.substr(0, slash));
+        std::ofstream f(g_tr.out_routing, std::ios::binary | std::ios::trunc);
+        if (!f) {
+            rep["ok"] = false;
+            errors.push_back("routing_open_failed:" + g_tr.out_routing);
+        } else {
+            for (auto & lp : by_layer) {
+                const int il = lp.first;
+                auto & m = lp.second;
+                if (!m.count("ffn_moe_topk")) continue;
+                int64_t ne[GGML_MAX_DIMS]; int ty = 0;
+                std::vector<uint8_t> ids_b;
+                int64_t T = 0;
+                if (!trace_concat("ffn_moe_topk", *m["ffn_moe_topk"], ne, ty, ids_b, T, truncated)) {
+                    errors.push_back("topk_concat_failed:" + std::to_string(il));
+                    continue;
+                }
+                const int n_used = int(ne[0]);
+                std::vector<uint8_t> w_b, p_b;
+                int64_t wne[GGML_MAX_DIMS], pne[GGML_MAX_DIMS];
+                int wty = 0, pty = 0;
+                int64_t wT = 0, pT = 0;
+                bool wtr = false, p_truncated = false;
+                const float * wptr = nullptr;
+                const float * pptr = nullptr;
+                int n_expert = 0;
+                if (m.count("ffn_moe_weights") &&
+                    trace_concat("ffn_moe_weights", *m["ffn_moe_weights"], wne, wty, w_b, wT, wtr) &&
+                    wty == GGML_TYPE_F32 && wT == T) {
+                    truncated = truncated || wtr;
+                    wptr = reinterpret_cast<const float *>(w_b.data());
+                }
+                if (m.count("ffn_moe_probs") &&
+                    trace_concat("ffn_moe_probs", *m["ffn_moe_probs"], pne, pty, p_b, pT, p_truncated) &&
+                    pty == GGML_TYPE_F32 && pT == T) {
+                    truncated = truncated || p_truncated;
+                    pptr = reinterpret_cast<const float *>(p_b.data());
+                    n_expert = int(pne[0]);
+                }
+                const int32_t * ids = reinterpret_cast<const int32_t *>(ids_b.data());
+                std::vector<float> col;
+                for (int64_t t = 0; t < T; t++) {
+                    // spec §3 record shape: tok_idx / layer / topk / w / margin / prompt_id
+                    // NOTE: captured buffers are Fortran-order (ggml ne[0]-fastest):
+                    //   topk/weights [n_used, T]: element (u, t) at u + n_used*t
+                    //   probs [n_expert, T]:      element (e, t) at e + n_expert*t
+                    json rec = {{"tok_idx", t}, {"layer", il}};
+                    json idsa = json::array(), wa = json::array();
+                    for (int u = 0; u < n_used; u++) {
+                        idsa.push_back(int(ids[size_t(u) + size_t(n_used) * size_t(t)]));
+                        if (wptr) wa.push_back(double(wptr[size_t(u) + size_t(n_used) * size_t(t)]));
+                    }
+                    rec["topk"] = idsa;
+                    if (!g_tr.prompt_id.empty()) rec["prompt_id"] = g_tr.prompt_id;
+                    if (!wa.empty()) rec["w"] = wa;
+                    if (pptr && n_expert > n_used) {
+                        col.clear();
+                        for (int e = 0; e < n_expert; e++)
+                            col.push_back(pptr[size_t(e) + size_t(n_expert) * size_t(t)]);
+                        std::sort(col.begin(), col.end(), std::greater<float>());
+                        // decisive margin: last selected expert vs first excluded
+                        rec["margin"] = double(col[size_t(n_used) - 1] - col[size_t(n_used)]);
+                    }
+                    f << rec.dump() << "\n";
+                }
+            }
+        }
+        rep["routing_jsonl"] = rep["ok"] ? json(g_tr.out_routing) : json(nullptr);
+    }
+
+    // ---- act: one .npy per captured activation tensor ----
+    if (!g_tr.out_act_dir.empty() && g_tr.act) {
+        trace_mkdir(g_tr.out_act_dir);
+        json files = json::array();
+        for (auto & kv : g_tr.data) {
+            std::string kind; int il = -1;
+            if (!trace_split_name(kv.first.c_str(), kind, il)) continue;
+            if (kind != "l_last" && kind != "ffn_inp") continue;
+            int64_t ne[GGML_MAX_DIMS]; int ty = 0;
+            std::vector<uint8_t> bytes;
+            int64_t TT = 0;
+            bool tr = false;
+            if (!trace_concat(kind, kv.second, ne, ty, bytes, TT, tr)) {
+                errors.push_back("act_concat_failed:" + kv.first);
+                continue;
+            }
+            truncated = truncated || tr;
+            const char * descr = trace_npy_descr(ty);
+            if (!descr) { errors.push_back("act_dtype_unsupported:" + kv.first); continue; }
+            int rank = 1;
+            for (int i = 1; i < GGML_MAX_DIMS; i++) if (ne[i] > 1) rank = i + 1;
+            const std::string path = g_tr.out_act_dir + "/" + kv.first + ".npy";
+            if (trace_write_npy(path, descr, ne, rank, bytes)) files.push_back(path);
+            else errors.push_back("act_write_failed:" + path);
+        }
+        rep["act_files"] = files;
+    }
+
+    if (!errors.empty()) rep["errors"] = errors;
+    rep["n_captures"]   = g_tr.n_captures;
+    rep["n_bytes"]      = g_tr.n_bytes;
+    rep["t_capture_ms"] = g_tr.t_capture_ms;
+    rep["skip_nonhost"] = g_tr.n_skip_nonhost;
+    rep["truncated"]    = truncated;
+    rep["max_tokens"]   = g_tr.max_tokens;
+
+    // one-shot: a flush disarms and clears everything
+    CKPT("flush:disarm");
+    g_tr.routing = false;
+    g_tr.act = false;
+    g_tr.armed = false;
+    g_tr.site.clear();
+    g_tr.out_routing.clear();
+    g_tr.out_act_dir.clear();
+    g_tr.max_tokens = -1;
+    g_tr.prompt_id.clear();
+    g_tr.reset_buffers();
+    CKPT("flush:done");
+    return rep;
 }
 
 // ---------------------------------------------------------------- driver ----
@@ -514,6 +911,13 @@ json op_weights_caps(Driver & d) {
     json tensors = json::array();
     for (const auto & kv : d.disc.tensors) {
         const WeightInfo & wi = kv.second;
+        // R11 W2-T10 fix: caps must equal the apply/edit surface. cb_eval
+        // re-records activation tensors into disc.tensors after any engine.infer
+        // (names the load-time discovery-v2 filter removed, e.g. attn_gated-31);
+        // guard_extent / op_weights_apply_full reject them (not a GGUF manifest
+        // WEIGHTS tensor), so enumerating them here broke the caps/apply
+        // membership invariant and made T10 pick an unapplyable candidate.
+        if (!d.disc.gguf_names.count(kv.first) || !wi.weights_usage) continue;
         json j;
         j["tensor"]   = kv.first;
         j["buffer"]   = wi.buffer;
@@ -1329,6 +1733,22 @@ json op_engine_status(Driver & d) {
     } else {
         j["kv_tokens"] = int64_t(0);
     }
+    // R11 W2 (T-5): trace capture state + overhead ledger.
+    {
+        json tr;
+        tr["armed"] = g_tr.armed;
+        tr["routing"] = g_tr.routing;
+        tr["act"] = g_tr.act;
+        json layers = json::array();
+        for (int l : g_tr.layers) layers.push_back(l);
+        tr["layers"] = layers;
+        tr["all_layers"] = g_tr.layers.empty();
+        tr["n_captures"] = g_tr.n_captures;
+        tr["captured_bytes"] = g_tr.n_bytes;
+        tr["t_capture_ms"] = g_tr.t_capture_ms;
+        tr["skip_nonhost"] = g_tr.n_skip_nonhost;
+        j["trace"] = tr;
+    }
     return j;
 }
 
@@ -1365,6 +1785,7 @@ json gpu_devices_report(bool & has_cuda) {
 // token; every step's logits are fingerprinted over the raw float bytes, so
 // two runs over identical weights are bit-comparable (P5 restoration gate).
 json op_engine_infer(Driver & d, const json & req) {
+    CKPT("infer:enter");
     // ---- R11 W1 (D-03/P0-2): chat template + stop semantics (v3 protocol) ----
     // chat_template: "auto" (default) renders the prompt through the model's
     //   embedded GGUF chat template (Jinja2); "raw" feeds the prompt bytes
@@ -1395,6 +1816,11 @@ json op_engine_infer(Driver & d, const json & req) {
     double top_p = 1.0;
     if (req.contains("top_p") && req["top_p"].is_number())
         top_p = req["top_p"].get<double>();
+    // R11 W2 (T-5): per-step log-probability of the selected token under the
+    // model's own pre-sampler distribution. Off by default: the R10 wire
+    // contract and T-1 bit-identity are untouched.
+    const bool want_logp =
+        req.contains("return_logp") && req["return_logp"].is_boolean() && req["return_logp"].get<bool>();
     std::string var_prompt_tokens_sha; // filled after tokenization (reported in resp)
 
     if (!req.contains("prompt") || !req["prompt"].is_string())
@@ -1490,6 +1916,7 @@ json op_engine_infer(Driver & d, const json & req) {
     {
         std::string tb(reinterpret_cast<const char *>(ptoks.data()), size_t(n_prompt) * sizeof(llama_token));
         var_prompt_tokens_sha = sha256_hex(tb);
+        g_tr.prompt_id = var_prompt_tokens_sha.substr(0, 16); // R11 W2: routing-record correlation id
     }
 
     llama_memory_t mem = llama_get_memory(d.ctx);
@@ -1519,6 +1946,7 @@ json op_engine_infer(Driver & d, const json & req) {
     std::vector<int32_t> gen_tokens;
     std::vector<std::string> pieces;
     std::string fingerprint_acc; // concatenated per-step sha strings
+    double total_logp = 0.0;     // R11 W2: only accumulated when want_logp
     double t_prefill = 0, t_gen = 0;
     bool ok = true;
     std::string err;
@@ -1599,6 +2027,15 @@ json op_engine_infer(Driver & d, const json & req) {
                 for (int j = 0; j < k; j++)
                     ltopk.push_back({{"i", int(idx[size_t(j)])}, {"v", logits[idx[size_t(j)]]}});
             }
+            // R11 W2 (T-5): log-sum-exp of the raw row (second pass so the
+            // running vmax above is final). Only when return_logp was asked.
+            double step_lse = 0.0;
+            if (want_logp) {
+                double acc = 0.0;
+                for (int32_t v = 0; v < n_vocab; v++)
+                    acc += std::exp(double(logits[v]) - double(vmax));
+                step_lse = double(vmax) + std::log(acc);
+            }
             for (int32_t v = 0; v < n_vocab; v++) cand[size_t(v)].logit = logits[v];
             cur.selected = 0; cur.sorted = false;
             llama_sampler_apply(chain, &cur);
@@ -1615,12 +2052,20 @@ json op_engine_infer(Driver & d, const json & req) {
             gen_tokens.push_back(tok);
             pieces.push_back(piece);
             gen_text += piece;
-            steps.push_back({{"step", i}, {"token", int(tok)}, {"piece", piece},
-                             {"logits_sha256", lsha}, {"top_logit", logits[int(cur.selected)]},
-                             {"logits_head", lhead}, {"argmax", int(amax)},
-                             {"logits_topk", ltopk},
-                             {"logits_finite", nFinite}, {"logits_nan", nNan},
-                             {"logits_inf", nInf}, {"logits_absmax", absMax}});
+            json stepj = {{"step", i}, {"token", int(tok)}, {"piece", piece},
+                          {"logits_sha256", lsha}, {"top_logit", logits[int(cur.selected)]},
+                          {"logits_head", lhead}, {"argmax", int(amax)},
+                          {"logits_topk", ltopk},
+                          {"logits_finite", nFinite}, {"logits_nan", nNan},
+                          {"logits_inf", nInf}, {"logits_absmax", absMax}};
+            if (want_logp) {
+                // logp of the SELECTED token under the pre-sampler row:
+                // logits[tok] - lse. temp=0/top_k=1 keeps this comparable
+                // across arms (W2 T-4 consistency check with engine.score).
+                stepj["logp"] = double(logits[int(cur.selected)]) - step_lse;
+                total_logp += stepj["logp"].get<double>();
+            }
+            steps.push_back(stepj);
             fingerprint_acc += lsha;
 
             // R11 W1 (D-03/P0-2): stop semantics. Checked on the ACCUMULATED
@@ -1648,6 +2093,7 @@ json op_engine_infer(Driver & d, const json & req) {
                 !llama_batch_ext_set_output_logits(bext, idx, true)) {
                 ok = false; err = "batch_set_failed"; break;
             }
+            CKPTI("infer:step", i);
             double tw = now_ms();
             if (llama_process(d.ctx, LLAMA_PROCESS_TYPE_DECODE, bext) != 0) { ok = false; err = "decode_failed_gen"; break; }
             t_gen += since_ms(tw);
@@ -1658,6 +2104,7 @@ json op_engine_infer(Driver & d, const json & req) {
     llama_synchronize(d.ctx);
     llama_batch_ext_free(bext);
     llama_sampler_free(chain);
+    CKPT("infer:gen_loop_done");
 
     // R10 G-A6-2 fix: the MTP (nextn) block is never exercised by the main
     // context decode, so edits confined to it left the inference fingerprint
@@ -1667,6 +2114,12 @@ json op_engine_infer(Driver & d, const json & req) {
     // fingerprint, making MTP-block weights causally visible without
     // relaxing any gate threshold.
     if (ok && d.ctx_mtp) {
+        // R11 W2 (T-5): the MTP block runs at il = n_layer (40) and shares the
+        // global trace capture; disarm around it so trace.read only ever sees
+        // main-layer (0..39) activations.
+        CKPT("infer:mtp_begin");
+        const bool tr_saved = g_tr.armed;
+        g_tr.armed = false;
         llama_memory_clear(llama_get_memory(d.ctx_mtp), true);
         const int32_t n_embd_out = llama_model_n_embd_out(d.model);
         std::vector<float> zero_state(size_t(n_embd_out), 0.0f);
@@ -1707,6 +2160,21 @@ json op_engine_infer(Driver & d, const json & req) {
             }
             llama_batch_ext_free(mb);
         }
+        g_tr.armed = tr_saved;
+    }
+    CKPT("infer:mtp_done");
+
+    // R11 W2 (T-5): auto-flush the armed trace (spec P0-3: trace.routing /
+    // trace.act fold arm+read into arm-with-out + auto-flush on the next
+    // engine.infer / engine.score). Partial captures are flushed too, so a
+    // failed run still reports what was captured (n_captures / truncated).
+    json trace_flush_rep;
+    bool have_trace_flush = false;
+    if (g_tr.armed) {
+        CKPT("infer:flush_begin");
+        trace_flush_rep = trace_flush();
+        CKPT("infer:flush_done");
+        have_trace_flush = true;
     }
 
     const llama_pos kv_after = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
@@ -1727,6 +2195,7 @@ json op_engine_infer(Driver & d, const json & req) {
         resp["ok"] = false;
         resp["error"] = err;
         resp["steps"] = steps;
+        if (have_trace_flush) resp["trace_flush"] = trace_flush_rep;
         return resp;
     }
     resp["ok"]            = true;
@@ -1750,8 +2219,394 @@ json op_engine_infer(Driver & d, const json & req) {
     resp["prompt_tokens_sha"]  = var_prompt_tokens_sha;
     resp["enable_thinking"]    = used_template ? json(enable_thinking) : json(nullptr);
     resp["top_p"]              = top_p;
+    if (want_logp) {
+        resp["return_logp"]    = true;
+        resp["total_logp"]     = total_logp;
+    }
+    if (have_trace_flush) resp["trace_flush"] = trace_flush_rep;
     return resp;
 }
+
+// ------------------------------------------------------------- engine.score ----
+// R11 W2 (T-5, spec P0-3): teacher-forced scoring of a continuation under the
+// current weights. The prompt (chat template auto or raw, constructed exactly
+// like engine.infer) and the continuation are tokenized and fed as ONE chunked
+// prefill; the logits row at every position that predicts a continuation token
+// is read right after its chunk, giving per-token log p(C[k] | prefix), the
+// total NLL, a greedy-match flag per position, and the fingerprint chain.
+// Under temp=0/top_k=1 the fingerprint is byte-comparable to
+// engine.infer(n_predict=n_cont) over the same prompt+continuation
+// (acceptance (a): per-token logp agrees within 1e-4); the MTP row is folded
+// last, exactly like engine.infer, so the two chains are identical.
+// An armed trace capture is auto-flushed here too (same policy as engine.infer).
+json op_engine_score(Driver & d, const json & req) {
+    CKPT("score:enter");
+    const double t0 = now_ms();
+    std::string tmpl_mode = "auto";
+    if (req.contains("chat_template") && req["chat_template"].is_string())
+        tmpl_mode = req["chat_template"].get<std::string>();
+    if (tmpl_mode != "auto" && tmpl_mode != "raw")
+        return {{"ok", false}, {"error", "chat_template_must_be_auto_or_raw"}};
+    if (!req.contains("prompt") || !req["prompt"].is_string())
+        return {{"ok", false}, {"error", "missing prompt"}};
+    const bool has_cont_tokens =
+        req.contains("continuation_tokens") && req["continuation_tokens"].is_array();
+    if (!has_cont_tokens && (!req.contains("continuation") || !req["continuation"].is_string()))
+        return {{"ok", false}, {"error", "missing continuation"}};
+    int return_topk = 0;
+    if (req.contains("return_topk") && req["return_topk"].is_number())
+        return_topk = req["return_topk"].get<int>();
+    if (return_topk < 0) return_topk = 0;
+    const bool reset = !(req.contains("reset") && req["reset"].is_boolean() && !req["reset"].get<bool>());
+    std::string system_msg;
+    if (req.contains("system") && req["system"].is_string())
+        system_msg = req["system"].get<std::string>();
+    bool enable_thinking = true;
+    if (req.contains("enable_thinking") && req["enable_thinking"].is_boolean())
+        enable_thinking = req["enable_thinking"].get<bool>();
+
+    if (d.tainted)
+        return {{"ok", false}, {"error", "tainted"}, {"tainted", true}, {"generation", d.generation}};
+
+    const llama_vocab * vocab = llama_model_get_vocab(d.model);
+    if (!vocab) return {{"ok", false}, {"error", "vocab_unavailable"}};
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+    if (n_vocab <= 0) return {{"ok", false}, {"error", "bad_vocab_size"}};
+
+    // ---- prompt construction: identical to engine.infer (W1 v3 protocol) ----
+    bool used_template = false;
+    std::string template_sha;
+    std::string prompt;
+    if (tmpl_mode == "auto" && d.chat_tmpls) {
+        common_chat_templates_inputs ci;
+        ci.enable_thinking = enable_thinking;
+        if (!system_msg.empty()) {
+            common_chat_msg sm;
+            sm.role    = "system";
+            sm.content = system_msg;
+            ci.messages.push_back(sm);
+        }
+        common_chat_msg um;
+        um.role    = "user";
+        um.content = req["prompt"].get<std::string>();
+        ci.messages.push_back(um);
+        try {
+            const common_chat_params cp = common_chat_templates_apply(d.chat_tmpls.get(), ci);
+            prompt = cp.prompt.str();
+            used_template = true;
+        } catch (const std::exception &) {
+            return {{"ok", false}, {"error", "chat_template_apply_failed"}};
+        }
+        template_sha = sha256_hex(prompt);
+    } else {
+        prompt = req["prompt"].get<std::string>();
+    }
+
+    // tokenization: same flags as engine.infer (auto: parse+add special;
+    // raw: the R10-identical verbatim path).
+    auto tokenize = [&](const std::string & text, std::vector<llama_token> & out) -> int32_t {
+        if (used_template) {
+            out = common_tokenize(vocab, text, /*add_special=*/true, /*parse_special=*/true);
+            return int32_t(out.size());
+        }
+        int32_t n_max = int32_t(text.size()) + 16;
+        out.resize(size_t(n_max));
+        int32_t n = llama_tokenize(vocab, text.data(), int32_t(text.size()),
+                                   out.data(), n_max, false, false);
+        if (n < 0) { // buffer too small -> exact size on retry
+            n_max = -n;
+            out.resize(size_t(n_max));
+            n = llama_tokenize(vocab, text.data(), int32_t(text.size()),
+                               out.data(), n_max, false, false);
+        }
+        return n;
+    };
+
+    std::vector<llama_token> ptoks, ctoks;
+    const int32_t n_prompt = tokenize(prompt, ptoks);
+    if (n_prompt <= 0) return {{"ok", false}, {"error", "empty_tokenization"}};
+    // R11 W2 T-4: `continuation_tokens` (int array) bypasses string
+    // tokenization for byte-exact acceptance -- the caller passes the exact
+    // token ids engine.infer generated, eliminating BPE re-tokenization drift
+    // at the prompt/continuation boundary. The string path stays the default.
+    if (has_cont_tokens) {
+        for (const auto & t : req["continuation_tokens"]) {
+            if (!t.is_number_integer())
+                return {{"ok", false}, {"error", "continuation_tokens_not_int"}};
+            ctoks.push_back(llama_token(int(t.get<int64_t>())));
+        }
+    } else {
+        const int32_t n_cont0 = tokenize(req["continuation"].get<std::string>(), ctoks);
+        if (n_cont0 <= 0) return {{"ok", false}, {"error", "empty_continuation_tokenization"}};
+    }
+    const int32_t n_cont = int32_t(ctoks.size());
+    if (n_cont <= 0) return {{"ok", false}, {"error", "empty_continuation_tokenization"}};
+
+    std::string prompt_tokens_sha, cont_tokens_sha;
+    {
+        std::string tb(reinterpret_cast<const char *>(ptoks.data()), size_t(n_prompt) * sizeof(llama_token));
+        prompt_tokens_sha = sha256_hex(tb);
+        std::string cb(reinterpret_cast<const char *>(ctoks.data()), size_t(n_cont) * sizeof(llama_token));
+        cont_tokens_sha = sha256_hex(cb);
+    }
+    g_tr.prompt_id = prompt_tokens_sha.substr(0, 16); // trace correlation id (spec §3)
+
+    llama_memory_t mem = llama_get_memory(d.ctx);
+    const llama_pos kv_before = mem ? llama_memory_seq_pos_max(mem, 0) : 0;
+    double t_clear = 0;
+    if (reset) t_clear = d.clear_memory_timed();
+
+    // capacity: prompt++continuation must fit the context from the first position
+    const uint32_t n_ctx = llama_n_ctx(d.ctx);
+    const llama_pos n_past0 = reset ? 0 : (kv_before >= 0 ? kv_before + 1 : 0);
+    if (n_ctx > 0 && uint64_t(n_past0) + uint64_t(n_prompt) + uint64_t(n_cont) > uint64_t(n_ctx))
+        return {{"ok", false}, {"error", "ctx_too_small"},
+                {"n_ctx", int(n_ctx)}, {"n_needed", int(n_past0) + int(n_prompt) + int(n_cont)}};
+
+    // ---- chunked prefill over prompt++continuation (chunk = engine.infer's 64) ----
+    // Scored positions are the rows predicting each continuation token: global
+    // g in [n_prompt-1, n_prompt+n_cont-2]; the row at g predicts token g+1,
+    // i.e. continuation index k = g+1-n_prompt. Rows are read (hashed, scored)
+    // right after their chunk's process call -- the next process overwrites
+    // the logits rows.
+    std::vector<llama_token> full(size_t(n_prompt) + size_t(n_cont));
+    memcpy(full.data(), ptoks.data(), size_t(n_prompt) * sizeof(llama_token));
+    memcpy(full.data() + n_prompt, ctoks.data(), size_t(n_cont) * sizeof(llama_token));
+
+    std::vector<json> logp_arr, greedy_match, topk_ids, topk_logp, lse_arr, tail_mass;
+    std::vector<int> tail_alert;
+    std::vector<std::string> row_shas; // per-row sha, aligned with logp[k] (T-4 diagnostics)
+    std::string mtp_row_sha;           // MTP fold row sha (T-4 MTP alignment check)
+    std::string fingerprint_acc;
+    double total_nll = 0.0;
+    double t_score = 0.0;
+    bool ok = true;
+    std::string err;
+
+    llama_batch_ext * bext = llama_batch_ext_init(d.ctx);
+    if (!bext) return {{"ok", false}, {"error", "batch_ext_init_failed"}};
+    const int32_t chunk = 64;
+    llama_pos n_past = n_past0;
+    const int32_t n_total = n_prompt + n_cont;
+    for (int32_t p = 0; p < n_total && ok; p += chunk) {
+        const int32_t n = std::min(chunk, n_total - p);
+        llama_batch_ext_clear(bext);
+        for (int32_t i = 0; i < n; i++) {
+            const int32_t idx = llama_batch_ext_add_token(bext, 0, full[size_t(p + i)]);
+            if (idx < 0) { ok = false; err = "batch_add_failed"; break; }
+            const llama_pos pos = n_past + i;
+            if (!llama_batch_ext_set_pos(bext, idx, &pos)) { ok = false; err = "batch_set_pos_failed"; break; }
+            // logits only for the rows that predict a continuation token
+            const int32_t g = p + i;
+            const bool scored = (g >= n_prompt - 1 && g <= n_prompt + n_cont - 2);
+            if (scored && !llama_batch_ext_set_output_logits(bext, idx, true)) {
+                ok = false; err = "batch_set_logits_failed"; break;
+            }
+        }
+        if (!ok) break;
+        double tw = now_ms();
+        // DECODE for multi-token batches: same as engine.infer's prefill.
+        if (llama_process(d.ctx, LLAMA_PROCESS_TYPE_DECODE, bext) != 0) { ok = false; err = "decode_failed_prefill"; break; }
+        t_score += since_ms(tw);
+        for (int32_t i = 0; i < n; i++) {
+            const int32_t g = p + i;
+            if (g < n_prompt - 1 || g > n_prompt + n_cont - 2) continue;
+            // llama_get_logits_ith is BATCH-TOKEN indexed: output_ids[i] maps
+            // the batch-local index to its output row; unflagged positions
+            // resolve to null. Pass the raw batch index i (read within the
+            // same chunk iteration, before the next process overwrites rows).
+            float * logits = llama_get_logits_ith(d.ctx, i);
+            if (!logits) { ok = false; err = "logits_unavailable"; break; }
+            const int32_t k = g + 1 - n_prompt; // continuation index this row scores
+            // fingerprint: same sha over the raw row as engine.infer's steps
+            const std::string rsha = sha256_hex(reinterpret_cast<const uint8_t*>(logits),
+                                                size_t(n_vocab) * sizeof(float));
+            row_shas.push_back(rsha);
+            fingerprint_acc += rsha;
+            // argmax + running max in one pass (identical loop shape to
+            // engine.infer so the LSE is bit-identical)
+            int32_t amax = 0; float vmax = logits[0];
+            for (int32_t v = 1; v < n_vocab; v++)
+                if (logits[v] > vmax) { vmax = logits[v]; amax = v; }
+            double acc = 0.0;
+            for (int32_t v = 0; v < n_vocab; v++)
+                acc += std::exp(double(logits[v]) - double(vmax));
+            const double lse = double(vmax) + std::log(acc);
+            const double lp = double(logits[ctoks[size_t(k)]]) - lse;
+            logp_arr.push_back(lp);
+            greedy_match.push_back(amax == ctoks[size_t(k)]);
+            total_nll += -lp;
+            lse_arr.push_back(lse);
+            if (return_topk > 0) {
+                const int kk = std::min<int>(return_topk, n_vocab);
+                std::vector<int32_t> idx2(static_cast<size_t>(n_vocab));
+                for (int32_t v = 0; v < n_vocab; v++) idx2[size_t(v)] = v;
+                std::partial_sort(idx2.begin(), idx2.begin() + kk, idx2.end(),
+                    [&](int32_t a, int32_t b) { return logits[a] > logits[b]; });
+                json ida = json::array(), lpa = json::array();
+                double top_sum = 0.0;
+                for (int j = 0; j < kk; j++) {
+                    ida.push_back(int(idx2[size_t(j)]));
+                    const double ljp = double(logits[idx2[size_t(j)]]) - lse;
+                    lpa.push_back(ljp);
+                    top_sum += std::exp(ljp);
+                }
+                topk_ids.push_back(ida);
+                topk_logp.push_back(lpa);
+                const double tm = 1.0 - top_sum;
+                tail_mass.push_back(tm);
+                if (tm > 0.05) tail_alert.push_back(k); // spec §4.4: listed separately
+            }
+        }
+        n_past += n;
+    }
+
+    llama_synchronize(d.ctx);
+    llama_batch_ext_free(bext);
+
+    // ---- MTP fold: identical inputs/shape to engine.infer so the
+    // fingerprint chains are cross-op comparable. ----
+    if (ok && d.ctx_mtp) {
+        CKPT("score:mtp_begin");
+        const bool tr_saved = g_tr.armed;
+        g_tr.armed = false;
+        llama_memory_clear(llama_get_memory(d.ctx_mtp), true);
+        const int32_t n_embd_out = llama_model_n_embd_out(d.model);
+        std::vector<float> zero_state(size_t(n_embd_out), 0.0f);
+        llama_batch_ext * mb = llama_batch_ext_init(d.ctx_mtp);
+        if (!mb) {
+            ok = false; err = "mtp_batch_init_failed";
+        } else {
+            const llama_pos mpos = 0;
+            const int32_t idx = llama_batch_ext_add_token(mb, 0, d.tok0);
+            bool mok = idx >= 0 &&
+                llama_batch_ext_set_pos(mb, idx, &mpos) &&
+                llama_batch_ext_set_embd_state(mb, idx, { zero_state.data(), 1, size_t(n_embd_out) }) &&
+                llama_batch_ext_set_output_logits(mb, idx, true);
+            if (mok) mok = llama_process(d.ctx_mtp, LLAMA_PROCESS_TYPE_DECODE, mb) == 0;
+            if (mok) {
+                float * mlog = llama_get_logits_ith(d.ctx_mtp, -1);
+                if (!mlog) {
+                    ok = false; err = "mtp_logits_unavailable";
+                } else {
+                    const std::string msha = sha256_hex(reinterpret_cast<const uint8_t*>(mlog),
+                                                        size_t(n_vocab) * sizeof(float));
+                    mtp_row_sha = msha;
+                    fingerprint_acc += msha;
+                }
+            } else if (ok) {
+                ok = false; err = "mtp_decode_failed";
+            }
+            llama_batch_ext_free(mb);
+        }
+        g_tr.armed = tr_saved;
+    }
+    CKPT("score:mtp_done");
+
+    // auto-flush an armed trace (same policy as engine.infer)
+    json trace_flush_rep;
+    bool have_trace_flush = false;
+    if (g_tr.armed) {
+        CKPT("score:flush_begin");
+        trace_flush_rep = trace_flush();
+        CKPT("score:flush_done");
+        have_trace_flush = true;
+    }
+
+    json resp;
+    resp["generation"]  = d.generation;
+    resp["version_id"]  = d.version_id;
+    resp["tainted"]     = d.tainted;
+    resp["reset"]       = reset;
+    resp["kv_before"]   = int64_t(kv_before);
+    resp["t_clear"]     = t_clear;
+    resp["t_prefill"]   = t_score; // prefill process-call time only (overhead baseline)
+    resp["t_score"]     = since_ms(t0);
+    if (!ok) {
+        resp["ok"] = false;
+        resp["error"] = err;
+        if (have_trace_flush) resp["trace_flush"] = trace_flush_rep;
+        return resp;
+    }
+    resp["ok"]              = true;
+    resp["n_prompt_tokens"] = n_prompt;
+    resp["n_cont"]          = n_cont;
+    resp["logp"]            = logp_arr;   // per-token log p(C[k] | prefix), k = 0..n_cont-1
+    resp["row_shas"]        = row_shas;   // per-row sha256, aligned with logp[k] (T-4 diagnostics)
+    resp["mtp_row_sha"]     = mtp_row_sha.empty() ? json(nullptr) : json(mtp_row_sha);
+    resp["nll"]             = total_nll;  // -sum logp
+    resp["nll_per_token"]   = total_nll / double(n_cont);
+    resp["greedy_match"]    = greedy_match; // argmax == C[k] per position
+    resp["fingerprint"]     = sha256_hex(fingerprint_acc);
+    resp["chat_template_mode"] = used_template ? "auto" : "raw";
+    resp["template_sha"]       = used_template ? json(template_sha) : json(nullptr);
+    resp["prompt_tokens_sha"]  = prompt_tokens_sha;
+    resp["continuation_tokens"]    = ctoks;
+    resp["continuation_tokens_sha"] = cont_tokens_sha;
+    resp["return_topk"]     = return_topk;
+    if (return_topk > 0) {
+        resp["topk_ids"]    = topk_ids;
+        resp["topk_logp"]   = topk_logp;
+        resp["lse"]         = lse_arr;
+        resp["tail_mass"]   = tail_mass;
+        resp["tail_alert"]  = tail_alert; // continuation indices with tail_mass > 0.05
+    }
+    if (have_trace_flush) resp["trace_flush"] = trace_flush_rep;
+    CKPT("score:done");
+    return resp;
+}
+
+// ------------------------------------------------------- trace.routing / act ----
+// R11 W2 (T-5, spec P0-3): arm a capture; the NEXT engine.infer / engine.score
+// records it and auto-flushes to the out path (the kickoff's trace.arm/trace.read
+// pair folds into arm-with-out + auto-flush; there is no separate read op).
+// layers: optional int array (empty/missing = every layer 0..n_layer-1).
+// max_tokens: optional token-axis cap (missing/-1 = unlimited).
+// Re-arming replaces any pending (unflushed) capture.
+static json trace_arm_common(Driver & d, const json & req, const bool act) {
+    CKPT(act ? "arm:enter_act" : "arm:enter_routing");
+    (void) d;
+    // validate everything first; only mutate g_tr on success
+    std::set<int> layers;
+    if (req.contains("layers") && req["layers"].is_array()) {
+        for (const auto & l : req["layers"])
+            if (l.is_number()) layers.insert(l.get<int>());
+    }
+    int64_t max_tokens = -1;
+    if (req.contains("max_tokens") && req["max_tokens"].is_number()) {
+        max_tokens = req["max_tokens"].get<int64_t>();
+        if (max_tokens == 0 || max_tokens < -1)
+            return {{"ok", false}, {"error", "max_tokens_must_be_positive_or_minus_one"}};
+    }
+    if (!req.contains("out") || !req["out"].is_string())
+        return {{"ok", false}, {"error", "missing out"}};
+    const std::string out = req["out"].get<std::string>();
+    std::string site;
+    if (act) {
+        if (req.contains("site") && req["site"].is_string())
+            site = req["site"].get<std::string>();
+        if (!site.empty() && site != "ffn_inp" && site != "l_last")
+            return {{"ok", false}, {"error", "site_must_be_ffn_inp_or_l_last"}};
+    }
+    if (d.tainted)
+        return {{"ok", false}, {"error", "tainted"}, {"tainted", true}, {"generation", d.generation}};
+    // arm (a re-arm replaces any pending capture)
+    if (g_tr.armed) g_tr.reset_buffers();
+    g_tr.layers = layers;
+    g_tr.max_tokens = max_tokens;
+    g_tr.prompt_id.clear(); // stamped by the next engine.infer / engine.score
+    if (act) { g_tr.act = true; g_tr.site = site; g_tr.out_act_dir = out; }
+    else     { g_tr.routing = true; g_tr.out_routing = out; }
+    g_tr.armed = true;
+    CKPT("arm:done");
+    json rep = {{"ok", true}, {"armed", true}, {"out", out}, {"max_tokens", max_tokens}};
+    rep["layers"] = layers.empty() ? json("all") : json(layers);
+    if (act) rep["site"] = site.empty() ? json("both") : json(site);
+    return rep;
+}
+
+json op_trace_routing(Driver & d, const json & req) { return trace_arm_common(d, req, false); }
+json op_trace_act(Driver & d, const json & req)     { return trace_arm_common(d, req, true); }
 
 } // namespace
 
@@ -1995,6 +2850,9 @@ int main(int argc, char ** argv) {
             else if (op == "memory.clear")      { resp = {{"op", op}}; resp.update(op_memory_clear(d)); }
             else if (op == "engine.status")     { resp = {{"op", op}}; resp.update(op_engine_status(d)); }
             else if (op == "engine.infer")      { resp = {{"op", op}}; resp.update(op_engine_infer(d, req)); }
+            else if (op == "engine.score")      { resp = {{"op", op}}; resp.update(op_engine_score(d, req)); }
+            else if (op == "trace.routing")     { resp = {{"op", op}}; resp.update(op_trace_routing(d, req)); }
+            else if (op == "trace.act")         { resp = {{"op", op}}; resp.update(op_trace_act(d, req)); }
             else if (op == "quit") {
                 json q = {{"op", op}, {"ok", true}};
                 for (auto & [k, v] : rid.items()) q[k] = v;

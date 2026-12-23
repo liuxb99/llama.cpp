@@ -1229,6 +1229,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
 }
 
 ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, const int il) {
+    // R11 W2 (T-5): name the FFN input activation so the wl-driver trace can
+    // capture it (dense + MoE paths alike; pure naming, no graph change).
+    cb(cur, "ffn_inp", il);
     if (model.layers[il].ffn_gate_inp == nullptr) {
         cur = build_ffn(cur,
             model.layers[il].ffn_up,   NULL,

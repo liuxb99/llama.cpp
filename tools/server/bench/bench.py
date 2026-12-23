@@ -95,10 +95,10 @@ def main(args_in: list[str] | None = None) -> None:
             else:
                 interrupt = signal.SIGINT
             server_process.send_signal(interrupt)
-            server_process.wait(0.5)
+            server_process.wait(5)  # rule 7: generous graceful window before force
 
         except subprocess.TimeoutExpired:
-            print(f"server still alive after 500ms, force-killing pid={server_process.pid} ...")
+            print(f"server still alive after 5s, force-killing pid={server_process.pid} ...")
             server_process.kill()  # SIGKILL
             server_process.wait()
 

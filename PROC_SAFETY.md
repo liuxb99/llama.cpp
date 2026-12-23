@@ -47,13 +47,15 @@
 - Windows PID 會回收。記錄的 PID 在清理時可能已被無關進程重用。
 - 修復：`verify()` 比對 PID + 建立時間 + exe 路徑；不合 → `skip:pid-reuse`。
 
-### 事故 D（測試發現，已修）：保護名單誤匹配 exe 路徑
-- Hermes 解譯器自身位於 `...\hermes\tools\python-3.14.9\...`，
-  初版 `is_protected` 以 "hermes" 匹配 exe 路徑 → 所有 python 進程被誤保護，
-  回归測試 7/25 FAIL 暴露此缺陷。
-- 修復：保護名單按「角色」匹配 —— 服務看 cmdline（hermes/gateway/
-  browser_harness/kernel_runner），應用程式看 exe/name（ChatGPT/RustDesk/
-  mstsc/Tailscale）。教訓：**解譯器安裝路徑 ≠ 程序角色**。
+### 事故 D（測試兩輪发现，已修）：保護名單誤匹配解譯器自身路徑
+- 第一輪（7/25 FAIL）：初版 `is_protected` 以 "hermes" 匹配 **exe 路徑** →
+  Hermes 解譯器位於 `...\hermes\tools\python-3.14.9\...`，所有 python 進程被誤保護。
+- 第二輪（同 7 項 FAIL）：改為只匹配 cmdline 後仍失敗 —— **CIM CommandLine 的
+  argv[0] 就是完整 exe 路徑**，"hermes" 依然命中。
+- 最終修復：比對前先將 exe 路徑從 cmdline haystack 中剝除；保護名單按「角色」
+  匹配 —— 服務看剩餘 cmdline（hermes_cli/gateway/browser_harness/kernel_runner），
+  應用程式看 exe/name（ChatGPT/RustDesk/mstsc/Tailscale）。
+- 教訓：**解譯器安裝路徑 ≠ 程序角色；argv[0] 會重複 exe 路徑，比對前必須剝除。**
 
 ## 模組 API（proc_safety.py）
 

@@ -151,12 +151,17 @@ def cim():
 
 # ---------------------------------------------------------------- rules
 def is_protected(info):
-    """Rule 1+2: protected list check — ROLE match (cmdline for services,
-    exe/name for apps). Deliberately NOT matching bare exe paths against
-    'hermes' (interpreter install path would over-protect everything)."""
-    cmd = info.get("cmdline", "").lower()
-    exe = info.get("exe", "").lower()
-    name = info.get("name", "").lower()
+    r"""Rule 1+2: protected list check — ROLE match (cmdline for services,
+    exe/name for apps). LESSON (regression v2): CIM CommandLine repeats the
+    full exe path as argv[0], so a bare 'hermes' substring match against the
+    raw cmdline marks EVERY interpreter process protected (...\hermes\tools\
+    ...\python.exe). Strip the exe path out of the haystack first: install
+    path is not the process role; only the ARGUMENTS define the role."""
+    cmd = (info.get("cmdline") or "").lower()
+    exe = (info.get("exe") or "").lower()
+    name = (info.get("name") or "").lower()
+    if exe:
+        cmd = cmd.replace(exe, " ")
     if any(s in cmd for s in PROTECTED_CMD_SUBSTRINGS):
         return True
     if any(s in exe for s in PROTECTED_EXE_SUBSTRINGS):

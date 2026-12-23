@@ -24,8 +24,8 @@ SEED, TEMPERATURE, CTX, THREADS = 1337, 0.0, 4096, 8
 
 # ---------------------------------------------------------------- session ----
 class DriverSession:
-    def __init__(self):
-        self.cmd = [DRIVER, "--model", MODEL, "--edit-profile", "cpu-safe",
+    def __init__(self, driver=None):
+        self.cmd = [driver or DRIVER, "--model", MODEL, "--edit-profile", "cpu-safe",
                     "--mmap", "--ctx", str(CTX), "--threads", str(THREADS)]
         self.t0 = time.time()
         self.proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -279,6 +279,8 @@ def run_t6(d, results):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")   # e.g. "T2,T3"
+    ap.add_argument("--driver", default=DRIVER)
+    ap.add_argument("--out-name", default="w1_acceptance_results.json")
     ap.add_argument("--out", default=r"C:\Users\cyliu99\AppData\Local\hermes\cache\scratch\r11")
     args = ap.parse_args()
     only = set(x.strip().upper() for x in args.only.split(",") if x.strip())
@@ -288,11 +290,11 @@ def main():
     with open(BASE, encoding="utf-8") as f: baseline = json.load(f)
 
     os.makedirs(args.out, exist_ok=True)
-    results = {"meta": {"driver": DRIVER, "model": MODEL, "seed": SEED,
+    results = {"meta": {"driver": args.driver, "model": MODEL, "seed": SEED,
                         "temperature": TEMPERATURE, "ctx": CTX, "threads": THREADS,
                         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z")}}
 
-    d = DriverSession()
+    d = DriverSession(args.driver)
     results["meta"]["ready"] = d.ready
     results["meta"]["load_s"] = round(d.load_s, 1)
     print(f"driver ready in {d.load_s:.1f}s | chat_template={d.ready.get('chat_template')} "
@@ -320,7 +322,7 @@ def main():
     results["summary"] = {"verdicts": verdicts,
                           "all_pass": all(v == "PASS" for v in verdicts.values()) and len(verdicts) > 0,
                           "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-    outp = os.path.join(args.out, "w1_acceptance_results.json")
+    outp = os.path.join(args.out, args.out_name)
     with open(outp, "w", encoding="utf-8") as f:
         json.dump(results, f, ensure_ascii=False, indent=1)
     print("\n=== SUMMARY ===")
